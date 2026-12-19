@@ -201,6 +201,7 @@ struct Event {
 
 #[derive(Default)]
 struct LiveProfile {
+    solo: heroes::Solo,
     forms: heroes::Transfiguration,
     ranks: Option<inventory::Ranks>,
     checkpoint: std::cell::OnceCell<Option<inventory::Checkpoint>>,
@@ -222,6 +223,7 @@ impl LiveProfile {
                     .get_or_insert_with(|| inventory::local_ranks(path)),
             );
             self.forms.observe(row);
+            self.solo.observe(row);
             if row.get("grant_history").and_then(|v| v.as_str()) == Some("resumed") {
                 if let Some(checkpoint) = self
                     .checkpoint
@@ -234,6 +236,7 @@ impl LiveProfile {
             }
             self.forms.reconcile(row);
         } else {
+            self.solo = Default::default();
             self.ranks = None;
             self.checkpoint.take();
         }

@@ -1,6 +1,8 @@
 mod pairs;
 pub(crate) mod projection;
+mod solo;
 mod transfiguration;
+pub(crate) use solo::Solo;
 pub(crate) use transfiguration::Transfiguration;
 // Talent names and ability tags from buildmaker.ravenswatch.com.
 // Stages and unlocks checked against each hero's /Talents page on ravenswatch.wiki.gg.

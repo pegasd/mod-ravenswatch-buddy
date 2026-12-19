@@ -234,6 +234,9 @@ impl Watcher {
             || row.get("level") != summary.get("level")
             || !matches!((current,saved),(Some(a),Some(b)) if a.checked_add(1)==Some(b) || a==b)
         {
+            eprintln!(
+                "Save & Quit skipped: checkpoint does not match the recorded hero, level or chapter"
+            );
             self.seen = Some(time);
             return Ok(());
         }
@@ -645,6 +648,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pair(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn matching_checkpoint_survives_loss_of_solo_binding_before_save() {
+        let tmp = Temp::new();
+        let root = &tmp.0;
+        let (state, path) = fixture(root);
+        let mut watcher = Watcher::new(&state);
+        let bytes = test_profile();
+        let mut row = Checkpoint::parse(&bytes).unwrap().summary();
+        let mut solo = crate::heroes::Solo::default();
+        row.extend(json!({"hero_count":1,"game_session_size":1,"combat_run":1,"chapter":0,"hp":44,"backup_enabled":true}).as_object().unwrap().clone());
+        solo.observe(&mut row);
+        watcher.begin(root, "first", &mut row).unwrap();
+        watcher.observe(&row);
+        row.remove("hero_name");
+        row.remove("hp");
+        solo.observe(&mut row);
+        assert_eq!(row["hero_binding_lost"], true);
+        watcher.observe(&row);
+        fs::write(&path, &bytes).unwrap();
+        fs::write(companion(&path).unwrap(), &bytes).unwrap();
+        watcher.observe(json!({"buddy_status":"ready"}).as_object().unwrap());
+        watcher.poll(root, true).unwrap();
+        assert!(watcher.saved("first").is_some());
+        assert_eq!(fs::read_dir(root.join("checkpoints")).unwrap().count(), 1);
     }
 
     #[test]

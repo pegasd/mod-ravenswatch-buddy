@@ -21,7 +21,9 @@ fn hint(title: &str, detail: &str) -> Screen {
 pub fn classify(row: &Row) -> Screen {
     let text = |k: &str| row.get(k).and_then(Value::as_str);
     let flag = |k: &str| row.get(k).and_then(Value::as_u64) == Some(1);
-    if row.get("selection_blocked") == Some(&Value::Bool(true)) {
+    if row.get("selection_blocked") == Some(&Value::Bool(true))
+        || row.get("hero_binding_lost") == Some(&Value::Bool(true))
+    {
         return Screen::Blocked;
     }
     let mut class = text("selection_screen");

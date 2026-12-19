@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- **Desktop + In-game** — Keep the confirmed solo hero when the game loses track of the player mid-chapter. Run History retains the last verified build and applies confirmed picks. Missing balances stay blank and matching Save & Quit checkpoints can still link to the run.
 - **Installer** — Windows can remove the application and shortcuts if the original game, RSMM profile or CLI is missing. Buddy asks before leaving the mod in place.
 - **Desktop** — The Windows viewer loads game icons from the folder selected during overlay setup.
 - **In-game** — Windows records observed offer replacements and Star changes without requiring the experimental reroll cost probe.

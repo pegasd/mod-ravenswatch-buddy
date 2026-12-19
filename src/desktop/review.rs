@@ -1,4 +1,5 @@
 mod chapters;
+mod recovery;
 mod timing;
 use crate::{Event, Result, Snapshot, coach::Row, heroes, items, library, vault};
 use chrono::{DateTime, Local};
@@ -426,6 +427,8 @@ fn load(path: &Path, modified: SystemTime) -> Result<Vec<Arc<Run>>> {
     let mut current: Option<Run> = None;
     let mut timer = timing::Clock::default();
     let mut forms = heroes::Transfiguration::default();
+    let mut solo = heroes::Solo::default();
+    let mut recovery = recovery::Build::default();
     let mut end = 0;
     let mut last_boss = None;
     let mut size = 0;
@@ -461,6 +464,7 @@ fn load(path: &Path, modified: SystemTime) -> Result<Vec<Arc<Run>>> {
             heroes::annotate(&mut row);
         }
         forms.observe(&mut row);
+        solo.observe(&mut row);
         if let Some(serial) = library::continuity::boss(&row) {
             let chapter = num(&row, "chapter");
             if last_boss.is_none_or(|(seen, _)| seen != serial) {
@@ -534,6 +538,7 @@ fn load(path: &Path, modified: SystemTime) -> Result<Vec<Arc<Run>>> {
             // Validate future carry-over independently of recorded stacks.
             forms.reconcile(&mut row.clone());
         }
+        recovery.update(&mut row);
         run.observe(snapshot(row, end - run.offset));
     }
     if let Some(mut run) = current {
@@ -671,6 +676,31 @@ mod tests {
             .join("\n");
         std::fs::write(tmp.0.join("clock.jsonl"), body).unwrap();
         Index::default().scan(&tmp.0).unwrap().remove(0)
+    }
+
+    #[test]
+    fn lost_solo_binding_retains_verified_build_and_counts_each_confirmation_once() {
+        let good = json!({"hero_name":"Pied Piper","hero_count":1,"game_session_size":1,
+            "combat_run":1,"hp":70,"level":7,"held_talents":"Skill Controller Attack Move Speed",
+            "inventory_status":"reconciled","item_stacks":{"Damage_Attack":2},
+            "choice_1_serial":5,"choice_1_event":"object_selected","choice_1_object_name":"Damage_Attack"});
+        let lost = json!({"hero_count":1,"game_session_size":1,"combat_run":1,"level":8,
+            "held_talents":"","shards":0.001,"rerolls":0,
+            "choice_1_serial":5,"choice_1_event":"object_selected","choice_1_object_name":"Damage_Attack",
+            "choice_2_serial":6,"choice_2_event":"skill_selected","choice_2_skill_name":"SkillControllerBasicBigShots","choice_2_skill_rarity":"Rare",
+            "choice_3_serial":7,"choice_3_event":"object_selected","choice_3_object_name":"Damage_Attack",
+            "choice_4_serial":8,"choice_4_event":"sandman_buy","choice_4_article_name":"Damage_Power"});
+        let run = timed(&[(0, good), (1000, lost.clone()), (2000, lost)]);
+        let row = run.last();
+        assert_eq!(hero(row), "Pied Piper");
+        assert_eq!(row["level"], 8);
+        assert!(
+            !row.contains_key("rerolls") && !row.contains_key("shards") && !row.contains_key("hp")
+        );
+        assert_eq!(talents(row)[1], ("Low Notes".into(), "Rare".into()));
+        assert_eq!(stacks(row)["Damage_Attack"], 3);
+        assert_eq!(stacks(row)["Damage_Power"], 1);
+        assert_eq!(stacks(&run.frames[0].party[0])["Damage_Attack"], 2);
     }
 
     #[test]
