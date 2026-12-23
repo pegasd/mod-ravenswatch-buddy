@@ -8,10 +8,14 @@ Launch Ravenswatch with the installed SteamOS launch option or the Windows **Rav
 
 To follow a Deck run from a Mac, add the Deck as a device in Desktop Buddy using its SSH host name. Keep the Deck reachable with SSH enabled. Select the device and open the newest run. Closing the viewer or losing the connection leaves the recorder running on the Deck.
 
+## Setting up recording
+
+On SteamOS and Windows x64, choose the overlay during installation. Buddy uses your existing RSMM CLI or downloads the [official command-line package](https://github.com/Ravenswatch-Modding/RavenswatchModManager/releases/tag/cli) from GitHub using system curl. No separate manager window is needed. Setup checks the upstream signature and archive hash and keeps the verified package in the Buddy data folder under `rsmm-cli` for offline removal. To refresh it, close setup, remove that folder and run setup again. Viewer-only setup skips this step. The game still uses RSMM and gameplay mods can disable public matchmaking.
+
 ## Install on SteamOS
 
 1. In Desktop Mode, extract the Linux x86-64 archive from [Releases](https://github.com/pegasd/mod-ravenswatch-buddy/releases) into its own folder.
-2. For the overlay, run Ravenswatch once, open [Ravenswatch Mod Manager](https://github.com/Ravenswatch-Modding/RavenswatchModManager) to set up your profile, then close both. The viewer works on its own.
+2. For the overlay, run Ravenswatch once and close it. Close RSMM if you already use it. Keep the default profile on a new install.
 3. Open **Install Ravenswatch Buddy.desktop** or run `sh install.sh` in the extracted folder. Choose the viewer, overlay or both. Leave Steam running to add the viewer to **Library → Non-Steam**.
 4. For the overlay, confirm the active RSMM profile and paste the generated command into **Ravenswatch → Properties → Launch Options**. Keep any unrelated options you need. Start the game from Steam.
 
@@ -44,7 +48,7 @@ Copy recordings into `Data\library\recordings` and click **Refresh**, or use **A
 
 **Want to play and record?** Download the Setup EXE and select **Desktop Buddy and in-game overlay**. RSMM’s **Install from ZIP** installs only the collector. The separate **Ravenswatch with Buddy** shortcut starts the overlay and recorder. No command file is needed.
 
-1. For the overlay, run Ravenswatch once, open [Ravenswatch Mod Manager](https://github.com/Ravenswatch-Modding/RavenswatchModManager) (RSMM) to set up a profile, then close both. The viewer works on its own.
+1. For the overlay, run Ravenswatch once and close it. Close RSMM if you already use it. Keep the default profile on a new install.
 2. Run `ravenswatch-buddy-setup-<version>-windows-x86_64.exe`. Choose Desktop Buddy, the overlay or both. On a fresh interactive install, Setup selects both when it detects the RSMM CLI and Desktop Buddy alone otherwise. Setup runs as the current user and includes a private Python runtime for the overlay.
 3. Confirm the game folder and **active RSMM profile**. Setup applies all enabled mods in that profile and checks the shared loader. If RSMM's local data is out of date, Setup asks RSMM for an update matching your game. If no match is available, install just the viewer or update the game and RSMM before retrying.
 4. Open **Ravenswatch with Buddy** from Start to play and record. The shortcut launches the game or attaches to a running copy that already has the mod loaded. Use windowed or borderless mode. The panel hides when you switch away and the recorder stops when the game closes.

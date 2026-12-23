@@ -1,4 +1,5 @@
-"""Install Buddy through the existing RSMM CLI. Never run a global repair or restore."""
+"""Install Buddy through the RSMM CLI. Never run a global repair or restore."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -35,17 +36,31 @@ def discover(source, data):
     if game_open():
         raise ValueError("Close Ravenswatch before changing the overlay.")
     cli = Path(os.getenv("RSMM_CLI") or data / "dev.rsmm.desktop/cli/current/rsmm")
-    if not os.access(cli, os.X_OK):
-        found = shutil.which("rsmm")
-        if not found:
-            raise ValueError("Open Ravenswatch Mod Manager once to install its CLI, then retry. "
-                             "For a custom CLI location set RSMM_CLI.")
-        cli = Path(found)
+    if not cli.is_file() or not os.access(cli, os.X_OK):
+        if os.getenv("RSMM_CLI"):
+            raise ValueError(f"Cannot execute RSMM_CLI at {cli}.")
+        cli = shutil.which("rsmm")
     game = Path(subprocess.run(["sh", source / "steam.sh"], check=True, capture_output=True,
                                text=True).stdout.strip())
     if not game.is_absolute() or not (game / "Ravenswatch.exe").is_file():
         raise ValueError("Cannot locate Ravenswatch. Set RW_BUDDY_GAME_DIR and retry.")
     return cli, game
+
+
+@contextmanager
+def runtime(cli, binary, *, offline=False):
+    if cli:
+        yield cli
+        return
+    with tempfile.TemporaryDirectory(prefix="buddy-runtime-") as work:
+        folder = Path(work) / "cli"
+        result = subprocess.run([binary, "setup-runtime", folder, *(["--offline"] if offline else [])],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=420,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode:
+            raise RuntimeError(result.stderr.decode("utf-8", "replace").strip()[-1000:]
+                               or "Could not prepare the verified RSMM CLI.")
+        yield folder / ("rsmm.exe" if os.name == "nt" else "rsmm")
 
 
 def command(cli, game, profile, *args):

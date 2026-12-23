@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Installer** — SteamOS and Windows overlay setup can fetch and verify the official RSMM command-line package without a separate manager installation. Existing profiles and CLI overrides take precedence. Viewer-only installs skip the download.
+
 ### Changed
 
 - **Desktop + In-game** — Buddy Bridge feeds the overlay and recorder from one live snapshot. Recording continues if the HUD cannot open. On SteamOS the play wrapper waits for the recording to finish when the game closes.

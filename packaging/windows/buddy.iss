@@ -27,7 +27,7 @@ Name: "custom"; Description: "Custom installation"; Flags: iscustom
 
 [Components]
 Name: "viewer"; Description: "Desktop Buddy - browse local or remote runs and saves"; Types: viewer both
-Name: "overlay"; Description: "Overlay - get suggestions and record runs (requires RSMM)"; Types: overlay both
+Name: "overlay"; Description: "Overlay - get suggestions and record runs (downloads RSMM CLI if needed)"; Types: overlay both
 
 [Files]
 Source: "..\..\target\python-3.14.4\*"; DestDir: "{app}\overlay"; Components: overlay; Flags: ignoreversion; Excludes: "*.cat"
@@ -107,7 +107,7 @@ begin
   end;
   Paths := CreateInputDirPage(wpSelectComponents, 'Set up the in-game overlay',
     'Close the game and Ravenswatch Mod Manager (RSMM) before installing.',
-    'Select the active RSMM profile. Setup applies all enabled mods and may install the shared loader and matching game data.',
+    'Keep the default for a new profile or select the active one. Setup downloads the signed RSMM CLI if missing, applies enabled mods and checks the loader.',
     False, '');
   Paths.Add('Game folder containing Ravenswatch.exe');
   Paths.Add('Active RSMM profile folder');
@@ -132,6 +132,7 @@ begin
   end;
   if Tools <> '' then exit;
   ExtractTemporaryFiles('{app}\overlay\*');
+  ExtractTemporaryFile('ravenswatch-buddy.exe');
   Tools := ExpandConstant('{tmp}\') + '{app}\overlay';
   Ini := ExpandConstant('{tmp}\paths.ini');
   Error := RunHelper(Tools, 'defaults "' + ExpandConstant('{app}') + '" "' + Ini + '"');

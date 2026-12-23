@@ -62,7 +62,9 @@ def manager():
     for path in candidates:
         if path.is_absolute() and path.is_file() and path.suffix.lower() == ".exe":
             return path
-    raise MissingDependency("Cannot find RSMM. Install and open it once, or set RSMM_CLI to rsmm.exe.")
+    if override:
+        raise MissingDependency("RSMM_CLI must point to an existing rsmm.exe.")
+    return None
 
 
 def game_open(game):
@@ -117,14 +119,24 @@ def setup(game, profile, state, output=None):
         raise ValueError("Close Ravenswatch before changing the overlay.")
     if not game.is_absolute() or not (game / "Ravenswatch.exe").is_file():
         raise MissingDependency(f"Cannot find Ravenswatch.exe in {game}.")
-    if not profile.is_absolute() or not profile.is_dir():
+    default = Path(os.environ["APPDATA"]) / "rsmm/mods/profiles/default"
+    fresh = output and not state and profile == default and rsmm.profiles(Path(os.environ["APPDATA"])) == [default]
+    if not profile.is_absolute() or not (profile.is_dir() or fresh):
         raise MissingDependency(f"Cannot find the RSMM profile folder {profile}.")
     game, profile = game.resolve(), profile.resolve()
     if state and (Path(state["game"]) != game or Path(state["profile"]) != profile):
         raise ValueError("Uninstall the existing overlay before changing game or profile.")
     if (game / "mods").is_junction() or (game / "mods").is_symlink():
         raise ValueError("The game's mods folder must not be a link or junction.")
-    cli = manager()
+    binary = (output or ROOT.parent) / "ravenswatch-buddy.exe"
+    try:
+        with rsmm.runtime(manager(), binary, offline=not output) as cli:
+            apply_setup(cli, game, profile, state, output)
+    except RuntimeError as error:
+        raise MissingDependency(str(error)) from error
+
+
+def apply_setup(cli, game, profile, state, output):
     if output:
         check_game(cli, game, profile, refresh=True)
     files = rsmm.apply(ROOT, cli, game, profile, state.get("mod_files", []),

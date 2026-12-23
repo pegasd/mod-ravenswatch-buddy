@@ -85,6 +85,23 @@ esac
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_setup_only_prepares_a_missing_cli_and_removal_stays_offline(self):
+        helper = self.bin / "helper"
+        script(helper, """
+test "$1" = setup-runtime
+test "$3" = --offline
+mkdir "$2"
+touch "$2/rsmm"
+""")
+        with rsmm_setup.runtime(None, helper, offline=True) as cli:
+            self.assertTrue(cli.is_file())
+        self.assertFalse(cli.parent.exists())
+        with rsmm_setup.runtime(self.bin / "rsmm", self.bin / "absent") as cli:
+            self.assertEqual(cli, self.bin / "rsmm")
+        self.env["RSMM_CLI"] = str(self.bin / "missing")
+        self.assertIn("RSMM_CLI", self.command("--overlay", success=False))
+        self.assertFalse(self.app.exists())
+
     def test_graphical_setup_and_upgrade(self):
         script(self.bin / "kdialog", '''
 case "$*" in

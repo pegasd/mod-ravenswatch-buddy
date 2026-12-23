@@ -122,7 +122,7 @@ def show_options(native):
 
 def choose(args):
     opts = dialog("--separate-output", "--checklist", f"Install or update in {APP}\n"
-                  "The overlay needs Ravenswatch Mod Manager and a closed game.",
+                  "Close Ravenswatch. Overlay setup downloads the signed RSMM CLI if missing.",
                   "desktop", "Desktop application", "on",
                   "steam", "Add desktop application to Steam", "on",
                   "artwork", "Install Steam library artwork", "on",
@@ -163,7 +163,8 @@ def setup(args, gui):
             profile = Path(state["profile"])
             if not profile.is_dir() or str(game) != state["game"]:
                 raise ValueError("Game or RSMM profile moved. Check the installation before removal.")
-            rsmm_setup.apply(SOURCE, cli, game, profile, state["mod_files"], remove=True)
+            with rsmm_setup.runtime(cli, SOURCE / "ravenswatch-buddy", offline=True) as manager:
+                rsmm_setup.apply(SOURCE, manager, game, profile, state["mod_files"], remove=True)
         remove_files(state)
         msg = "Removed Buddy. Recordings, backups and settings are preserved."
         if state.get("profile"):
@@ -216,7 +217,8 @@ def setup(args, gui):
         save(state)
         notes.append(f"Desktop application installed in {APP}.")
     if args.overlay:
-        files = rsmm_setup.apply(SOURCE, cli, game, profile, state.get("mod_files", []))
+        with rsmm_setup.runtime(cli, SOURCE / "ravenswatch-buddy") as manager:
+            files = rsmm_setup.apply(SOURCE, manager, game, profile, state.get("mod_files", []))
         state.update(profile=str(profile), game=str(game), mod_files=files)
         save(state)
         notes.append("Overlay installed. Complete setup in Steam launch options.")
@@ -265,7 +267,7 @@ def main():
             setup(args, gui)
         finally:
             os.close(lock)
-    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         detail = str(error)
         if isinstance(error, subprocess.CalledProcessError):
             detail = (error.stderr or error.stdout or detail).strip()[-1000:]
