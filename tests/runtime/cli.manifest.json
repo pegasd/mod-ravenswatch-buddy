@@ -1,0 +1,20 @@
+{
+ "abi": 1,
+ "cli_version": 62,
+ "generated": "2026-12-22T15:34:50Z",
+ "rsmm_version": "6.3.0",
+ "commit": "3b8d6560",
+ "notes": "CLI build for v6.3.0",
+ "platforms": {
+  "linux-x86_64": {
+   "name": "rsmm-cli-linux-x86_64.tar.gz",
+   "sha256": "067c347cbe36cef9c9e5a6b930a6fb70b4f93692c683f986a5817b9e533d8354",
+   "size": 32655132
+  },
+  "windows-x86_64": {
+   "name": "rsmm-cli-windows-x86_64.tar.gz",
+   "sha256": "3ddee5a8a1bb79f78283781209628b6123c4ae04f26e1f6cb0311bf42b91ddda",
+   "size": 19676096
+  }
+ }
+}

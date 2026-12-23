@@ -22,6 +22,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 fontdue = "0.9"
 bcdec_rs = "0.2.1"
 sha2 = "0.10.9"
+flate2 = "1"
+minisign-verify = "0.3.2"
+tar = { version = "0.4.46", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1.34", default-features = false }

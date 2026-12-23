@@ -26,6 +26,8 @@ mod modifiers;
 mod party;
 mod paths;
 mod screens;
+#[cfg(any(test, windows, target_os = "linux"))]
+mod setup_runtime;
 mod steam;
 mod telemetry;
 mod vault;
@@ -69,6 +71,14 @@ struct DesktopArgs {
 enum Command {
     /// Print resolved per-user storage directories without modifying them.
     Paths,
+    /// Prepare a verified RSMM command-line runtime in a fresh setup directory.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[command(hide = true)]
+    SetupRuntime {
+        destination: PathBuf,
+        #[arg(long)]
+        offline: bool,
+    },
     /// Record every run in the current game session.
     Capture {
         #[arg(long)]
@@ -367,6 +377,11 @@ fn run() -> Result<()> {
         return desktop::open(None, false);
     }
     match Cli::parse().command {
+        #[cfg(any(windows, target_os = "linux"))]
+        Command::SetupRuntime {
+            destination,
+            offline,
+        } => setup_runtime::prepare(&destination, offline)?,
         Command::Paths => println!("{}", serde_json::to_string(paths::current()?)?),
         Command::Capture { state } => library::capture(&state_path(state)?)?,
         #[cfg(feature = "desktop")]
