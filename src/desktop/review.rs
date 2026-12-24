@@ -420,7 +420,7 @@ fn snapshot(mut row: Row, ms: u64, recovery: &mut recovery::Build) -> Frame {
             .join(" / ")
     } else if text(&row, "selection_kind") == "refugee"
         && text(&row, "selection_screen") == "SelectionMenu"
-        && !crate::coach::party(&row)
+        && (!crate::coach::party(&row) || crate::party::local_menu(&row))
         && row.get("selection_blocked") != Some(&Value::Bool(true))
         && !row.contains_key("hero_binding_lost")
         && let Some(offer) = crate::history::corpse::Corpse::parse(text(&row, "selection_context"))

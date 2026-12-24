@@ -529,23 +529,34 @@ fn menu_read(
     active: &mut Option<(&'static str, Option<u64>)>,
     reads: &mut Vec<MenuRead>,
 ) {
-    let (kind, ready) =
-        if text(row, "bridge_provider") != Some("native") || crate::coach::party(row) {
-            *active = None;
-            return;
-        } else if number(row, "shop") == Some(1) {
-            ("shop", row.contains_key("shop_slots"))
-        } else if number(row, "skill_menu") == Some(1) {
-            (
-                "talent",
-                row.contains_key("offer_count") || row.contains_key("candidate_count"),
-            )
-        } else if number(row, "item_menu") == Some(1) {
-            ("item", row.contains_key("stock_probe"))
-        } else {
-            *active = None;
-            return;
-        };
+    let (kind, ready) = if text(row, "bridge_provider") != Some("native") {
+        *active = None;
+        return;
+    } else if text(row, "selection_kind") == Some("refugee") {
+        ("dialogue", row.contains_key("selection_context"))
+    } else if number(row, "shop") == Some(1) {
+        ("shop", row.contains_key("shop_slots"))
+    } else if number(row, "skill_menu") == Some(1) {
+        (
+            "talent",
+            row.contains_key("offer_count")
+                || (row.contains_key("candidate_count")
+                    && text(row, "candidate_source") != Some("starter_roster")),
+        )
+    } else if number(row, "item_menu") == Some(1) {
+        ("item", row.contains_key("stock_probe"))
+    } else {
+        *active = None;
+        return;
+    };
+    // Count missing local reads too. This measures availability, never ownership of a grant.
+    let ready = ready
+        && row.get("selection_blocked") != Some(&true.into())
+        && (!crate::coach::party(row)
+            || crate::party::local_menu(row)
+            || (kind == "talent"
+                && row.contains_key("offer_count")
+                && !row.contains_key("local_menu")));
     let key = Some((kind, number(row, "selection_serial")));
     if *active != key {
         reads.push(MenuRead {
@@ -587,6 +598,27 @@ fn menu_confirmation_uses_recording_time_and_resets_on_reopen() {
     assert_eq!(reads[0].confirmed_ms, Some(50));
     assert_eq!(reads[1].confirmed_ms, None);
     assert_eq!(reads[1].last_wait.as_deref(), Some("confirming"));
+}
+
+#[test]
+fn party_timing_counts_misses_and_waits_for_the_actual_hand() {
+    let mut reads = Vec::new();
+    let mut active = None;
+    let mut r = serde_json::json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,"local_confirmed":true,
+        "skill_menu":1,"selection_serial":1,"candidate_source":"starter_roster","candidate_count":4});
+    menu_read(r.as_object().unwrap(), 0, &mut active, &mut reads);
+    r.as_object_mut().unwrap().remove("candidate_source");
+    r["local_menu"] = true.into();
+    menu_read(r.as_object().unwrap(), 26, &mut active, &mut reads);
+    r["selection_serial"] = 2.into();
+    r["skill_menu"] = 0.into();
+    r["item_menu"] = 1.into();
+    r["local_menu"] = false.into();
+    r["stock_probe"] = "stale".into();
+    menu_read(r.as_object().unwrap(), 200, &mut active, &mut reads);
+    assert_eq!(reads.len(), 2);
+    assert_eq!(reads[0].confirmed_ms, Some(26));
+    assert_eq!(reads[1].confirmed_ms, None);
 }
 
 fn audit(input: impl BufRead) -> Result<Report> {
