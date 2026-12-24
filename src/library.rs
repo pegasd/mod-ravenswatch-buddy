@@ -273,7 +273,7 @@ fn awaiting_choices(sample: Option<&Snapshot>) -> bool {
     matches!(sample,Some(Snapshot::Fresh(row)) if row.get("bridge_provider").is_some_and(|s|s=="native") && match row.get("selection_kind").and_then(|v|v.as_str()){
         Some("shop")=>!row.contains_key("shop_slots"),
         Some("item_or_reward")=>!row.contains_key("stock_probe"),
-        Some("talent")=>!row.contains_key("offer_count")&&!row.contains_key("candidate_count"),
+        Some("talent")=>!row.contains_key("offer_count") && (!row.contains_key("candidate_count") || row.get("candidate_source").is_some_and(|v| v=="starter_roster")),
         _=>false,
     })
 }
@@ -855,4 +855,20 @@ fn menu_watch_interrupts_idle_wait_but_does_not_duplicate_fast_polls() {
     assert_eq!(polls.get(), 1);
     wait_for_menu(Duration::from_millis(25), &stop, changed);
     assert_eq!(polls.get(), 1);
+}
+
+#[test]
+fn starter_roster_does_not_slow_hand_confirmation() {
+    let mut discovery = Discovery::default();
+    let mut row = serde_json::json!({"selection_kind":"talent","bridge_provider":"native","candidate_source":"starter_roster","candidate_count":4,"menu_wait":"confirming"});
+    let mut interval = |r: &serde_json::Value| {
+        menu_interval(
+            Some(&Snapshot::Fresh(r.as_object().unwrap().clone())),
+            &mut discovery,
+        )
+        .as_millis()
+    };
+    assert_eq!(interval(&row), 25);
+    row.as_object_mut().unwrap().remove("candidate_source");
+    assert_eq!(interval(&row), 250);
 }

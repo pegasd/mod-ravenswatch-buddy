@@ -357,7 +357,8 @@ impl Reader {
             }
             self.allies.observe(game, hero, row);
             self.menus.observe(game, hero, row);
-            if row.get("skill_menu") == Some(&1.into())
+            if self.menus.needs_roster()
+                && row.get("skill_menu") == Some(&1.into())
                 && row.get("item_menu") == Some(&0.into())
                 && row.get("level") == Some(&1.into())
                 && row.get("talent_count") == Some(&0.into())

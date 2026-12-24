@@ -390,6 +390,16 @@ pub(super) struct Menus {
 }
 
 impl Menus {
+    // Give the ordered, tiered hand a chance to settle first. Only use
+    // the fixed roster if the starting menu stays unreadable.
+    pub(super) fn needs_roster(&self) -> bool {
+        self.kind == Some(Kind::Talent)
+            && self.pending.is_none()
+            && self
+                .discovery
+                .is_some_and(|start| start.elapsed() >= std::time::Duration::from_millis(250))
+    }
+
     const MAX_HINTS: usize = 12;
 
     // Reuse blocks already read for chapter discovery. A candidate is never a hand.
@@ -711,4 +721,18 @@ fn a_debit_blocks_old_cards_until_a_replacement_is_confirmed() {
         assert_eq!(row["roll_stars_before"], 3);
         assert_eq!(row["roll_stars_after"], 1);
     }
+}
+
+#[test]
+fn only_fall_back_for_a_persistently_missing_starting_hand() {
+    let mut menus = Menus {
+        kind: Some(Kind::Talent),
+        discovery: Some(std::time::Instant::now()),
+        ..Default::default()
+    };
+    assert!(!menus.needs_roster());
+    menus.discovery = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    assert!(menus.needs_roster());
+    menus.pending = Some((Row::new(), Some(3), Some(0x20000)));
+    assert!(!menus.needs_roster());
 }
