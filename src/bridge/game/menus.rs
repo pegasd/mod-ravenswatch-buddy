@@ -350,11 +350,23 @@ pub(super) fn search_order(mut ranges: Vec<Region>, hint: Option<u64>) -> Vec<Re
                 ranges.push(start..block);
             }
         }
+        // A single large allocation may span both sides of the last UI.
+        // Visit nearby pages on both sides before walking the distant tail.
+        for distance in [2, 16, 64, 256].map(|mib| mib << 20) {
+            for boundary in [ui.saturating_sub(distance), ui.saturating_add(distance)] {
+                let split = boundary & !((256 * 1024) - 1);
+                if let Some(range) = ranges.iter_mut().find(|r| r.start < split && split < r.end) {
+                    let end = range.end;
+                    range.end = split;
+                    ranges.push(split..end);
+                }
+            }
+        }
         ranges.sort_by_key(|r| {
             if r.contains(&ui) {
                 0
             } else {
-                r.start.abs_diff(ui)
+                r.start.abs_diff(ui).min((r.end - 1).abs_diff(ui))
             }
         });
     }
@@ -368,6 +380,18 @@ fn start_near_previous_ui_without_losing_earlier_pages() {
     assert!(ranges.last().unwrap().contains(&810000));
     ranges.sort_by_key(|r| r.start);
     assert_eq!(ranges, [0..786432, 786432..900000, 950000..970000]);
+}
+
+#[test]
+fn distant_tail_does_not_hide_nearby_lower_pages() {
+    let ui = 64 << 20;
+    let mut ranges = search_order(std::iter::once(0..(512 << 20)).collect(), Some(ui));
+    let order = |addr| ranges.iter().rev().position(|r| r.contains(&addr)).unwrap();
+    assert!(order(ui - 8) < order(ui + (16 << 20)));
+    ranges.sort_by_key(|r| r.start);
+    assert_eq!(ranges[0].start, 0);
+    assert_eq!(ranges.last().unwrap().end, 512 << 20);
+    assert!(ranges.windows(2).all(|p| p[0].end == p[1].start));
 }
 
 #[derive(Default)]
