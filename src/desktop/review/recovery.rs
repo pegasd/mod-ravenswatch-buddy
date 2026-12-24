@@ -19,7 +19,11 @@ impl Build {
             || crate::coach::party(row)
             || row.contains_key("hero_unresolved")
         {
-            *self = Self::default();
+            // The local transaction tracker verifies party ownership separately.
+            *self = Self {
+                interactions: std::mem::take(&mut self.interactions),
+                ..Default::default()
+            };
             return;
         }
         let returned = self.returned(row);
