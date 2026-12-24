@@ -361,6 +361,15 @@ fn menu_interval(sample: Option<&Snapshot>, state: &mut Discovery) -> Duration {
     {
         // A map or pause screen can also start a search. Limit the burst on handhelds.
         return match probe {
+            // The local selection frame is stronger evidence than a pause.
+            "foreground" if *attempts < 64 => {
+                *attempts += 1;
+                Duration::from_millis(12)
+            }
+            "foreground_confirm" if *attempts < 66 => {
+                *attempts += 1;
+                Duration::from_millis(25)
+            }
             "search" if *attempts < 24 => {
                 *attempts += 1;
                 Duration::from_millis(12)
@@ -897,6 +906,13 @@ fn dialogue_search_is_bounded_and_reserves_a_quick_confirmation() {
     assert_eq!(delay("confirm"), 25);
     assert_eq!(delay("confirm"), 25);
     assert_eq!(delay("confirm"), 250);
+    for _ in 26..64 {
+        assert_eq!(delay("foreground"), 12);
+    }
+    assert_eq!(delay("foreground"), 250);
+    assert_eq!(delay("foreground_confirm"), 25);
+    assert_eq!(delay("foreground_confirm"), 25);
+    assert_eq!(delay("foreground_confirm"), 250);
     assert_eq!(menu_interval(None, &mut discovery).as_millis(), 250);
     assert_eq!(discovery.attempts, 0);
 }

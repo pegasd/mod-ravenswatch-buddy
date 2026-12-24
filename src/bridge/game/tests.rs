@@ -1190,8 +1190,13 @@ fn coop_dialogue_needs_the_local_window_even_without_a_pause() {
     );
     row.remove("local_menu");
     assert_eq!(crate::screens::context(&row), None);
+    assert!(!menus.changed(&g));
     g.q(0x4eab0, 0);
-    assert!(!read(&g, 0).contains_key("selection_context"));
+    assert!(menus.changed(&g));
+    assert!(!party_menu(&g, &mut menus, 2, [0, 0, 0]).contains_key("selection_context"));
+    assert!(!menus.changed(&g));
+    g.q(0x4eab0, 0x4d000);
+    assert!(menus.changed(&g));
 }
 
 #[test]
