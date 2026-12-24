@@ -931,11 +931,12 @@ impl<'a> Build<'a> {
 
 pub fn single(row: &Row, id: &str) -> Option<(&'static str, String)> {
     let item = catalog_item(id)?;
-    if item.rarity == "Powerups" {
-        return None;
-    }
     let build = Build::from(row);
     let pick = build.score(&item.id)?;
+    // A standalone consumable has no competing card or proven reroll.
+    if item.rarity == "Powerups" {
+        return Some((if pick.score >= 50 { "Take" } else { "" }, pick.reason));
+    }
     let action = if pick.score >= 50 {
         "Take"
     } else if build.stars.is_some_and(|stars| stars > 0) {

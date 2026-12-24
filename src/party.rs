@@ -72,6 +72,33 @@ pub(crate) fn compatible(row: &Row, count: usize) -> bool {
         && !row.contains_key("hero_unresolved")
 }
 
+pub(crate) fn confirmed_local(row: &Row) -> bool {
+    n(row, "game_session_size").is_some_and(|count| {
+        n(row, "hero_count") == Some(count)
+            && compatible(row, count)
+            && row.get("local_confirmed") == Some(&Value::Bool(true))
+    })
+}
+
+// Only the native reader marks a confirmed menu. Legacy room events are shared.
+pub(crate) fn local_menu(row: &Row) -> bool {
+    confirmed_local(row)
+        && row.get("bridge_provider").and_then(Value::as_str) == Some("native")
+        && row.get("game_build").and_then(Value::as_str) == Some("verified")
+        && row.get("local_menu") == Some(&Value::Bool(true))
+        && row.get("selection_blocked") != Some(&Value::Bool(true))
+}
+
+pub(crate) fn personal_menu(row: &Row) -> bool {
+    if crate::coach::party(row) {
+        local_menu(row)
+    } else {
+        ["hero_count", "game_session_size"]
+            .iter()
+            .all(|k| !row.contains_key(*k) || n(row, k) == Some(1))
+    }
+}
+
 // These are lobby picks. They do not prove which controller dealt a hit.
 pub(crate) fn picks(row: &Row) -> Option<Vec<&str>> {
     let count = size(row)?;
