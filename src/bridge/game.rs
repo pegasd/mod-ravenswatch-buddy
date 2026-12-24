@@ -1,5 +1,6 @@
 //! Ravenswatch 1.06.02.03.27532 only. Layouts are relative to the verified image.
 //! Validate entity membership, local ownership and health before accepting a frame.
+mod allies;
 mod loadout;
 mod menus;
 mod scene;
@@ -208,10 +209,8 @@ fn score(game: &impl Image, source: u64) -> Option<(f32, [f32; 8])> {
     (diff <= 0.01f32.max(total * 0.0001)).then_some((total, rest))
 }
 
-fn sample(game: &impl Image, hero: u64, group: u64) -> Option<Hero> {
-    let bound = binding(game, hero)?;
-    let entity = bound.entity;
-    let hp_obj = game.ptr(bound.cc + 0x78)?;
+fn health(game: &impl Image, entity: u64, cc: u64) -> Option<(f32, f32)> {
+    let hp_obj = game.ptr(cc + 0x78)?;
     if !game.typed(hp_obj, HIT_POINT) || game.ptr(hp_obj + 8) != Some(entity) {
         return None;
     }
@@ -221,11 +220,15 @@ fn sample(game: &impl Image, hero: u64, group: u64) -> Option<Hero> {
         .0
         .first_chunk::<2>()?
         .map(f32::from_le_bytes);
+    ((1.0..=1_000_000.).contains(&max_hp) && (0.0..=max_hp).contains(&hp)).then_some((hp, max_hp))
+}
+
+fn sample(game: &impl Image, hero: u64, group: u64) -> Option<Hero> {
+    let bound = binding(game, hero)?;
+    let entity = bound.entity;
+    let (hp, max_hp) = health(game, entity, bound.cc)?;
     let shards = game.float(hero + 0x15e8)?;
-    if !(1.0..=1_000_000.).contains(&max_hp)
-        || !(0.0..=max_hp).contains(&hp)
-        || !(0.0..=1_000_000.).contains(&shards)
-    {
+    if !(0.0..=1_000_000.).contains(&shards) {
         return None;
     }
     let (level, xp) = progress(game, group)?;
@@ -275,6 +278,7 @@ pub(super) struct Reader {
     chapter: Option<u8>,
     flags: [Option<u64>; 4],
     menus: menus::Menus,
+    allies: allies::Tracker,
     local: Option<u64>,
     group: Option<u64>,
     ranges: Vec<Region>,
@@ -350,6 +354,7 @@ impl Reader {
                 row.insert("melody_required".into(), required.into());
             }
             self.menus.observe(game, hero, row);
+            self.allies.observe(game, hero, row);
             if row.get("skill_menu") == Some(&1.into())
                 && row.get("item_menu") == Some(&0.into())
                 && row.get("level") == Some(&1.into())

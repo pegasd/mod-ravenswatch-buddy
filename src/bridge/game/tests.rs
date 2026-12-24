@@ -905,3 +905,74 @@ fn startup_prepares_the_right_chapter_and_rechecks_after_loading() {
     reader.enter(&g);
     assert!(reader.scene.is_none());
 }
+fn coop_fixture() -> Fixture {
+    let mut g = Fixture::new();
+    g.q(LOCAL + 0x1dd0, 0x1d000);
+    g.q(0x1d000, g.base() + 0xf21518);
+    for (at, value) in [
+        (0x20000, g.base() + HERO),
+        (0x20008, 0x23000),
+        (0x202f8, 0x24000),
+        (0x21dd0, 0x1d000),
+        (0x23000, g.base() + ENTITY),
+        (0x23028, 0x26000),
+        (0x24000, g.base() + CHARACTER),
+        (0x24008, 0x23000),
+        (0x24078, 0x25000),
+        (0x25000, g.base() + HIT_POINT),
+        (0x25008, 0x23000),
+        (0x26008, 0x27000),
+    ] {
+        g.q(at, value);
+    }
+    g.put(0x27000, b"Hero_Beowulf_Default\0");
+    g.f(0x250e8, 154.354);
+    g.f(0x250ec, 336.864);
+    g
+}
+
+#[test]
+fn ally_health_does_not_require_a_score_or_borrow_local_damage() {
+    let mut g = coop_fixture();
+    let mut tracker = allies::Tracker::default();
+    let mut sample = |g: &Fixture| {
+        let mut row = json!({"game_session_size":2,"hero_count":2,"damage":30});
+        tracker.observe(g, LOCAL, row.as_object_mut().unwrap());
+        row
+    };
+    assert!(sample(&g).get("party_rows").is_none());
+    let row = sample(&g);
+    let ally = &row["party_rows"][1];
+    assert_eq!(ally["hero_name"], "Beowulf");
+    assert_eq!(ally["hp"].as_f64().unwrap().round(), 154.);
+    assert_eq!(row["damage"], 30);
+    assert_eq!(row["ally_meter"], false);
+    assert!(ally.get("damage").is_none());
+    g.f(0x250e8, 0.);
+    assert_eq!(sample(&g)["party_rows"][1]["hp"], 0.);
+    g.q(0x25008, BODY);
+    assert!(sample(&g).get("party_rows").is_none());
+    g.q(0x25008, 0x23000);
+    sample(&g);
+    assert_ne!(sample(&g)["party_rows"][1]["epoch"], ally["epoch"]);
+}
+
+#[test]
+fn ally_discovery_rejects_unrelated_or_ambiguous_heroes() {
+    for (field, value) in [
+        (0x21dc8, 1),
+        (0x21dd0, 0x18000),
+        (0x24008, BODY),
+        (0x25008, BODY),
+        (0x1d000, 0),
+    ] {
+        let mut g = coop_fixture();
+        g.q(field, value);
+        let mut tracker = allies::Tracker::default();
+        for _ in 0..3 {
+            let mut row = json!({"game_session_size":2,"hero_count":2});
+            tracker.observe(&g, LOCAL, row.as_object_mut().unwrap());
+            assert!(row.get("party_rows").is_none());
+        }
+    }
+}
