@@ -976,3 +976,30 @@ fn ally_discovery_rejects_unrelated_or_ambiguous_heroes() {
         }
     }
 }
+
+#[test]
+fn separate_ally_scores_must_be_distinct_positive_and_consistent() {
+    let mut g = coop_fixture();
+    let mut tracker = allies::Tracker::default();
+    let mut frame = |g: &Fixture| {
+        let mut row = json!({"game_session_size":2,"hero_count":2,"damage":30});
+        tracker.observe(g, LOCAL, row.as_object_mut().unwrap());
+        row["party_rows"][1].clone()
+    };
+    frame(&g);
+    g.q(SCORE, g.base() + 0xf07e68);
+    g.q(0x21df0, SCORE);
+    assert!(frame(&g).get("damage").is_none());
+    g.q(0x21df0, 0x28000);
+    g.q(0x28000, g.base() + 0xf07e68);
+    assert!(frame(&g).get("damage").is_none());
+    g.f(0x280a8, 73.);
+    assert!(frame(&g).get("damage").is_none());
+    g.f(0x280b8, 73.);
+    let ally = frame(&g);
+    assert_eq!(ally["damage"], 73.);
+    assert_eq!(ally["dealt_power"], 73.);
+    assert_eq!(ally["dealt_attack"], 0.);
+    g.q(0x28000, 0);
+    assert!(frame(&g).get("damage").is_none());
+}

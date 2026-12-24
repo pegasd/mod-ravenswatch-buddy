@@ -4,6 +4,7 @@ use crate::coach::Row;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+const SCORE_CLASS: u64 = 0xf07e68;
 const SESSION: u64 = 0xf21518;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,6 +97,13 @@ impl Tracker {
             return;
         }
         let mut rows = vec![json!({})];
+        // Usually absent for remote heroes. Never substitute the local record or
+        // read a shared score as two independent players.
+        let scores: Vec<_> = self
+            .peers
+            .iter()
+            .map(|p| game.ptr(p.controller + 0x1df0))
+            .collect();
         for (i, p) in self.peers.iter().enumerate() {
             let hp = health(game, p.entity, p.character);
             if identify(game, p.controller, session) != Some(*p) || p.entity == owner.entity {
@@ -106,8 +114,23 @@ impl Tracker {
                 self.reset();
                 return;
             };
-            rows.push(json!({"hero_name":p.hero,"slot":i+1,"epoch":self.epoch,
-                "hp":hp,"max_hp":max_hp,"peer_partial":true,"observed_health":true}));
+            let mut peer = json!({"hero_name":p.hero,"slot":i+1,"epoch":self.epoch,
+                "hp":hp,"max_hp":max_hp,"peer_partial":true,"observed_health":true});
+            if let Some(record) = scores[i]
+                && record != owner.score
+                && scores.iter().filter(|&&s| s == Some(record)).count() == 1
+                && game.typed(record, SCORE_CLASS)
+                && let Some((total, parts)) = super::score(game, record)
+                && total > 0.
+                && game.ptr(p.controller + 0x1df0) == Some(record)
+            {
+                peer["damage"] = total.into();
+                peer["bridge_provider"] = "native".into();
+                for (kind, amount) in super::SCORE_KINDS.into_iter().zip(parts) {
+                    peer[format!("dealt_{kind}")] = amount.into();
+                }
+            }
+            rows.push(peer);
         }
         if game.ptr(local + 0x1dd0) == Some(session) && super::binding(game, local) == Some(owner) {
             row.insert("party_rows".into(), rows.into());

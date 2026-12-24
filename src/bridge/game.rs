@@ -193,6 +193,10 @@ fn binding(game: &impl Image, hero: u64) -> Option<Owner> {
     })
 }
 
+const SCORE_KINDS: [&str; 8] = [
+    "dash", "trait", "attack", "power", "special", "defense", "ultimate", "other",
+];
+
 // Per-ability totals immediately follow the score total. Reject torn updates.
 fn score(game: &impl Image, source: u64) -> Option<(f32, [f32; 8])> {
     let addr = source + 0xa8;
@@ -236,13 +240,11 @@ fn sample(game: &impl Image, hero: u64, group: u64) -> Option<Hero> {
     let score = score(game, bound.score);
     let sources = score
         .map(|(_, values)| {
-            [
-                "dash", "trait", "attack", "power", "special", "defense", "ultimate", "other",
-            ]
-            .into_iter()
-            .zip(values)
-            .map(|(key, n)| (format!("dealt_{key}"), n))
-            .collect()
+            SCORE_KINDS
+                .into_iter()
+                .zip(values)
+                .map(|(key, n)| (format!("dealt_{key}"), n))
+                .collect()
         })
         .unwrap_or_default();
     let rerolls = game
