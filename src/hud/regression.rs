@@ -561,11 +561,7 @@ fn menu_read(
     if *active != key {
         reads.push(MenuRead {
             kind,
-            opened_ms: if kind == "dialogue" {
-                elapsed.saturating_sub(number(row, "menu_discovery_ms").unwrap_or(0))
-            } else {
-                elapsed
-            },
+            opened_ms: elapsed,
             confirmed_ms: None,
             last_wait: None,
         });
@@ -575,6 +571,10 @@ fn menu_read(
         && read.confirmed_ms.is_none()
     {
         if ready {
+            // The first recorded frame already includes time spent scanning.
+            if let Some(discovery) = number(row, "menu_discovery_ms") {
+                read.opened_ms = read.opened_ms.min(elapsed.saturating_sub(discovery));
+            }
             read.confirmed_ms = elapsed.checked_sub(read.opened_ms);
         } else {
             read.last_wait = text(row, "menu_wait").map(str::to_owned);
@@ -602,6 +602,24 @@ fn menu_confirmation_uses_recording_time_and_resets_on_reopen() {
     assert_eq!(reads[0].confirmed_ms, Some(50));
     assert_eq!(reads[1].confirmed_ms, None);
     assert_eq!(reads[1].last_wait.as_deref(), Some("confirming"));
+}
+
+#[test]
+fn menu_timing_includes_the_first_scan_only_once() {
+    let mut reads = Vec::new();
+    let mut active = None;
+    for elapsed in [518731, 518932, 519182] {
+        let mut row =
+            serde_json::json!({"bridge_provider":"native","item_menu":1,"selection_serial":7});
+        if elapsed > 518731 {
+            row["stock_probe"] = "confirmed".into();
+            row["menu_discovery_ms"] = 220.into();
+        }
+        menu_read(row.as_object().unwrap(), elapsed, &mut active, &mut reads);
+    }
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].opened_ms, 518712);
+    assert_eq!(reads[0].confirmed_ms, Some(220));
 }
 
 #[test]
