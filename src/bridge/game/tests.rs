@@ -747,12 +747,16 @@ fn reward_location_survives_closing_but_stock_is_read_again() {
     let mut g = reward_menu(1);
     g.q(0x22000, 0x23000);
     g.offer_item(0x23000, "Armor_Per_Object");
-    let mut menus = menus::Menus::default();
-    for _ in 0..2 {
-        selection(&g, &mut menus, [0, 1, 0]);
-    }
-    selection(&g, &mut menus, [0, 0, 0]);
-    g.offer_item(0x23000, "Reduce_Dash_CD");
+    let mut reader = Reader {
+        scene: scene::Scene::find(&scene_fixture(), 0x20000),
+        local: Some(LOCAL),
+        group: Some(GROUP),
+        ..Default::default()
+    };
+    assert!(reader.scene.is_some());
+    reader.prepare(&g);
+    assert!(reader.loading_bytes > 0);
+    let mut menus = reader.menus;
     struct Cached(Fixture);
     impl Image for Cached {
         fn base(&self) -> u64 {
@@ -765,7 +769,17 @@ fn reward_location_survives_closing_but_stock_is_read_again() {
             panic!("should reuse the verified address")
         }
     }
-    let g = Cached(g);
+    let mut g = Cached(g);
+    let mut row =
+        json!({"hero_count":1,"game_session_size":1,"skill_menu":0,"item_menu":1,"shop":0});
+    for _ in 0..2 {
+        menus.observe(&g, LOCAL, row.as_object_mut().unwrap());
+    }
+    assert_eq!(row["stock_probe"], "Armor_Per_Object");
+    let mut closed =
+        json!({"hero_count":1,"game_session_size":1,"skill_menu":0,"item_menu":0,"shop":0});
+    menus.observe(&g, LOCAL, closed.as_object_mut().unwrap());
+    g.0.offer_item(0x23000, "Reduce_Dash_CD");
     let mut row =
         json!({"hero_count":1,"game_session_size":1,"skill_menu":0,"item_menu":1,"shop":0});
     menus.observe(&g, LOCAL, row.as_object_mut().unwrap());

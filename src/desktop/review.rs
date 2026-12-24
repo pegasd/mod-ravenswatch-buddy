@@ -404,7 +404,11 @@ fn snapshot(mut row: Row, ms: u64, recovery: &mut recovery::Build) -> Frame {
     if !row.contains_key("hero_name") {
         heroes::annotate(&mut row);
     }
-    let offers = if let Some(shop) = items::shop_offers(&row) {
+    let offers = if text(&row, "candidate_source") == "starter_roster"
+        && text(&row, "menu_wait") == "confirming"
+    {
+        String::new()
+    } else if let Some(shop) = items::shop_offers(&row) {
         shop.into_iter()
             .map(items::name)
             .collect::<Vec<_>>()
@@ -420,7 +424,7 @@ fn snapshot(mut row: Row, ms: u64, recovery: &mut recovery::Build) -> Frame {
             .join(" / ")
     } else if text(&row, "selection_kind") == "refugee"
         && text(&row, "selection_screen") == "SelectionMenu"
-        && !crate::coach::party(&row)
+        && (!crate::coach::party(&row) || crate::party::local_menu(&row))
         && row.get("selection_blocked") != Some(&Value::Bool(true))
         && !row.contains_key("hero_binding_lost")
         && let Some(offer) = crate::history::corpse::Corpse::parse(text(&row, "selection_context"))
@@ -858,6 +862,7 @@ impl Progress {
                     {
                         "Victory"
                     }
+                    "ready" if self.finale.recovered_defeat(&row) => "Defeat",
                     // Earlier Bridge builds lost the win when the game clock froze.
                     "ready" if self.finale.recovered_victory(&row) => "Victory",
                     // Legacy recordings predate difficulty telemetry. Avalon can lead to the epilogue.
@@ -1336,6 +1341,22 @@ mod tests {
                 "Sandman · Sand of Knowledge · 162 shards",
             ]
         );
+    }
+
+    #[test]
+    fn party_exit_requires_a_confirmed_wipe() {
+        let row = json!({"hero_name":"Scarlet","chapter":0,"level":3,"combat_run":1,"bridge_provider":"native","game_build":"verified",
+            "local_confirmed":true,"hero_count":2,"game_session_size":2,"hp":0,"revives":0,"victory_sequence":0,"defeat_sequence":1,
+            "party_rows":[{},{"observed_health":true,"slot":1,"hero_name":"Beowulf","hp":0}]});
+        let end = |r| {
+            timed(&[(0, r), (251, json!({"buddy_status":"ready"}))])
+                .result
+                .clone()
+        };
+        assert_eq!(end(row.clone()), "Defeat");
+        let mut alive = row;
+        alive["party_rows"][1]["hp"] = json!(160);
+        assert_eq!(end(alive), "Recorded");
     }
 
     #[test]

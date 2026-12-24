@@ -529,28 +529,43 @@ fn menu_read(
     active: &mut Option<(&'static str, Option<u64>)>,
     reads: &mut Vec<MenuRead>,
 ) {
-    let (kind, ready) =
-        if text(row, "bridge_provider") != Some("native") || crate::coach::party(row) {
-            *active = None;
-            return;
-        } else if number(row, "shop") == Some(1) {
-            ("shop", row.contains_key("shop_slots"))
-        } else if number(row, "skill_menu") == Some(1) {
-            (
-                "talent",
-                row.contains_key("offer_count") || row.contains_key("candidate_count"),
-            )
-        } else if number(row, "item_menu") == Some(1) {
-            ("item", row.contains_key("stock_probe"))
-        } else {
-            *active = None;
-            return;
-        };
+    let (kind, ready) = if text(row, "bridge_provider") != Some("native") {
+        *active = None;
+        return;
+    } else if text(row, "selection_kind") == Some("refugee") {
+        ("dialogue", row.contains_key("selection_context"))
+    } else if number(row, "shop") == Some(1) {
+        ("shop", row.contains_key("shop_slots"))
+    } else if number(row, "skill_menu") == Some(1) {
+        (
+            "talent",
+            row.contains_key("offer_count")
+                || (row.contains_key("candidate_count")
+                    && text(row, "candidate_source") != Some("starter_roster")),
+        )
+    } else if number(row, "item_menu") == Some(1) {
+        ("item", row.contains_key("stock_probe"))
+    } else {
+        *active = None;
+        return;
+    };
+    // Count missing local reads too. This measures availability, never ownership of a grant.
+    let ready = ready
+        && row.get("selection_blocked") != Some(&true.into())
+        && (!crate::coach::party(row)
+            || crate::party::local_menu(row)
+            || (kind == "talent"
+                && row.contains_key("offer_count")
+                && !row.contains_key("local_menu")));
     let key = Some((kind, number(row, "selection_serial")));
     if *active != key {
         reads.push(MenuRead {
             kind,
-            opened_ms: elapsed,
+            opened_ms: if kind == "dialogue" {
+                elapsed.saturating_sub(number(row, "menu_discovery_ms").unwrap_or(0))
+            } else {
+                elapsed
+            },
             confirmed_ms: None,
             last_wait: None,
         });
@@ -587,6 +602,27 @@ fn menu_confirmation_uses_recording_time_and_resets_on_reopen() {
     assert_eq!(reads[0].confirmed_ms, Some(50));
     assert_eq!(reads[1].confirmed_ms, None);
     assert_eq!(reads[1].last_wait.as_deref(), Some("confirming"));
+}
+
+#[test]
+fn party_timing_counts_misses_and_waits_for_the_actual_hand() {
+    let mut reads = Vec::new();
+    let mut active = None;
+    let mut r = serde_json::json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,"local_confirmed":true,
+        "skill_menu":1,"selection_serial":1,"candidate_source":"starter_roster","candidate_count":4});
+    menu_read(r.as_object().unwrap(), 0, &mut active, &mut reads);
+    r.as_object_mut().unwrap().remove("candidate_source");
+    r["local_menu"] = true.into();
+    menu_read(r.as_object().unwrap(), 26, &mut active, &mut reads);
+    r["selection_serial"] = 2.into();
+    r["skill_menu"] = 0.into();
+    r["item_menu"] = 1.into();
+    r["local_menu"] = false.into();
+    r["stock_probe"] = "stale".into();
+    menu_read(r.as_object().unwrap(), 200, &mut active, &mut reads);
+    assert_eq!(reads.len(), 2);
+    assert_eq!(reads[0].confirmed_ms, Some(26));
+    assert_eq!(reads[1].confirmed_ms, None);
 }
 
 fn audit(input: impl BufRead) -> Result<Report> {
@@ -627,7 +663,9 @@ fn audit(input: impl BufRead) -> Result<Report> {
             replay.report.signals.insert("unavailable_damage_counter");
         }
         if let Some(status) = text(&row, "buddy_status") {
-            replay.finish(if replay.finale.recovered_victory(&row) {
+            replay.finish(if replay.finale.recovered_defeat(&row) {
+                "defeat"
+            } else if replay.finale.recovered_victory(&row) {
                 "victory"
             } else if status == "ready" {
                 text(&row, "run_outcome").unwrap_or("")
@@ -805,6 +843,36 @@ mod tests {
         close["item_stacks"]["Dash_Apply_Vulnerable"] = json!(1);
         let report = check(&[open.clone(), close.clone(), close.clone()]);
         assert_eq!((report.inventory_picks, report.selections), (1, 0));
+        let mut team_open = open.clone();
+        let mut team_close = close.clone();
+        for row in [&mut team_open, &mut team_close] {
+            row.as_object_mut().unwrap().extend(
+                json!({"hero_count":2,"game_session_size":2,"local_confirmed":true,
+                "game_build":"verified","skill_menu":0,"shop":0,"paused":0})
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+        }
+        assert_eq!(
+            check(&[team_open.clone(), team_close.clone()]).inventory_picks,
+            0
+        );
+        team_open["local_menu"] = json!(true);
+        assert_eq!(
+            check(&[team_open.clone(), team_close.clone()]).inventory_picks,
+            1
+        );
+        for (key, value) in [
+            ("local_confirmed", json!(false)),
+            ("item_menu", json!(1)),
+            ("game_session_size", json!(3)),
+            ("game_build", json!("unknown")),
+        ] {
+            let mut lost = team_close.clone();
+            lost[key] = value;
+            assert_eq!(check(&[team_open.clone(), lost]).inventory_picks, 0);
+        }
         for (k, v) in [
             ("chapter", json!(1)),
             ("play_ms", json!(532639)),

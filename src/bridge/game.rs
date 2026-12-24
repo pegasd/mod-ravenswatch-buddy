@@ -280,6 +280,9 @@ pub(super) struct Reader {
     chapter: Option<u8>,
     flags: [Option<u64>; 4],
     menus: menus::Menus,
+    loading_pages: Option<Vec<Region>>,
+    loading_block: Vec<u8>,
+    loading_bytes: usize,
     allies: allies::Tracker,
     local: Option<u64>,
     group: Option<u64>,
@@ -299,10 +302,59 @@ impl Reader {
     pub fn prepare(&mut self, game: &impl Image) {
         if self.scene.is_none() || self.local.is_none() || self.group.is_none() {
             let _ = self.poll(game);
+            return;
+        }
+        // Spend a bounded part of spare loading ticks on locating UI components.
+        // Retain only hints. Menus verifies ownership and reads cards on opening.
+        const LIMIT: usize = 512 << 20;
+        if self.loading_bytes >= LIMIT {
+            return;
+        }
+        let pages = self
+            .loading_pages
+            .get_or_insert_with(|| menus::search_order(game.regions(), self.local));
+        if pages.is_empty() {
+            return;
+        }
+        let start = std::time::Instant::now();
+        self.loading_block.resize(256 * 1024, 0);
+        let ui = (game.base() + menus::SELECTION).to_le_bytes();
+        let shop = (game.base() + menus::SANDMAN).to_le_bytes();
+        let find_ui = memchr::memmem::Finder::new(&ui);
+        let find_shop = memchr::memmem::Finder::new(&shop);
+        // Always scan one block, even if allocation or scheduling used the budget.
+        for block_index in 0..32 {
+            if self.loading_bytes >= LIMIT
+                || (block_index > 0 && start.elapsed() >= std::time::Duration::from_millis(3))
+            {
+                break;
+            }
+            let Some(range) = pages.last_mut() else {
+                break;
+            };
+            let addr = range.start;
+            let n = self
+                .loading_block
+                .len()
+                .min((range.end - addr) as usize)
+                .min(LIMIT - self.loading_bytes);
+            range.start += n as u64;
+            if range.is_empty() {
+                pages.pop();
+            }
+            self.loading_bytes += n;
+            let block = &mut self.loading_block[..n];
+            if game.copy(addr, block) {
+                for off in find_shop.find_iter(block).chain(find_ui.find_iter(block)) {
+                    self.menus.prime(game, addr + off as u64);
+                }
+            }
         }
     }
 
     pub fn enter(&mut self, game: &impl Image) {
+        self.loading_pages = None;
+        self.loading_block = Vec::new();
         self.retry = 0;
         if self
             .scene
@@ -357,7 +409,8 @@ impl Reader {
             }
             self.allies.observe(game, hero, row);
             self.menus.observe(game, hero, row);
-            if row.get("skill_menu") == Some(&1.into())
+            if self.menus.needs_roster()
+                && row.get("skill_menu") == Some(&1.into())
                 && row.get("item_menu") == Some(&0.into())
                 && row.get("level") == Some(&1.into())
                 && row.get("talent_count") == Some(&0.into())

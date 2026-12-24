@@ -350,11 +350,23 @@ pub(super) fn search_order(mut ranges: Vec<Region>, hint: Option<u64>) -> Vec<Re
                 ranges.push(start..block);
             }
         }
+        // A single large allocation may span both sides of the last UI.
+        // Visit nearby pages on both sides before walking the distant tail.
+        for distance in [2, 16, 64, 256].map(|mib| mib << 20) {
+            for boundary in [ui.saturating_sub(distance), ui.saturating_add(distance)] {
+                let split = boundary & !((256 * 1024) - 1);
+                if let Some(range) = ranges.iter_mut().find(|r| r.start < split && split < r.end) {
+                    let end = range.end;
+                    range.end = split;
+                    ranges.push(split..end);
+                }
+            }
+        }
         ranges.sort_by_key(|r| {
             if r.contains(&ui) {
                 0
             } else {
-                r.start.abs_diff(ui)
+                r.start.abs_diff(ui).min((r.end - 1).abs_diff(ui))
             }
         });
     }
@@ -368,6 +380,18 @@ fn start_near_previous_ui_without_losing_earlier_pages() {
     assert!(ranges.last().unwrap().contains(&810000));
     ranges.sort_by_key(|r| r.start);
     assert_eq!(ranges, [0..786432, 786432..900000, 950000..970000]);
+}
+
+#[test]
+fn distant_tail_does_not_hide_nearby_lower_pages() {
+    let ui = 64 << 20;
+    let mut ranges = search_order(std::iter::once(0..(512 << 20)).collect(), Some(ui));
+    let order = |addr| ranges.iter().rev().position(|r| r.contains(&addr)).unwrap();
+    assert!(order(ui - 8) < order(ui + (16 << 20)));
+    ranges.sort_by_key(|r| r.start);
+    assert_eq!(ranges[0].start, 0);
+    assert_eq!(ranges.last().unwrap().end, 512 << 20);
+    assert!(ranges.windows(2).all(|p| p[0].end == p[1].start));
 }
 
 #[derive(Default)]
@@ -390,6 +414,16 @@ pub(super) struct Menus {
 }
 
 impl Menus {
+    // Give the ordered, tiered hand a chance to settle first. Only use
+    // the fixed roster if the starting menu stays unreadable.
+    pub(super) fn needs_roster(&self) -> bool {
+        self.kind == Some(Kind::Talent)
+            && self.pending.is_none()
+            && self
+                .discovery
+                .is_some_and(|start| start.elapsed() >= std::time::Duration::from_millis(250))
+    }
+
     const MAX_HINTS: usize = 12;
 
     // Reuse blocks already read for chapter discovery. A candidate is never a hand.
@@ -711,4 +745,18 @@ fn a_debit_blocks_old_cards_until_a_replacement_is_confirmed() {
         assert_eq!(row["roll_stars_before"], 3);
         assert_eq!(row["roll_stars_after"], 1);
     }
+}
+
+#[test]
+fn only_fall_back_for_a_persistently_missing_starting_hand() {
+    let mut menus = Menus {
+        kind: Some(Kind::Talent),
+        discovery: Some(std::time::Instant::now()),
+        ..Default::default()
+    };
+    assert!(!menus.needs_roster());
+    menus.discovery = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    assert!(menus.needs_roster());
+    menus.pending = Some((Row::new(), Some(3), Some(0x20000)));
+    assert!(!menus.needs_roster());
 }

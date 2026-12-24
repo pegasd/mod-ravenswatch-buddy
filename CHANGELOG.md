@@ -6,7 +6,17 @@
 
 - **Desktop + In-game** — Record teammates’ heroes and health when Bridge can verify the full party. Switch heroes in Run History to see their health. Ally damage stays unavailable unless the game provides a separate, verified score.
 
+### Changed
+
+- **In-game** — Reduce redundant co-op recording writes while keeping clock updates, gameplay changes and the last sample before each change.
+- **CLI** — Include co-op menus and verified local picks in replay audits. Measure starting talent latency against the actual hand.
+
 ### Fixed
+
+- **Desktop + In-game** — Recognize co-op defeats when the game confirms the loss, everyone is down and no feathers remain. This also applies to existing recordings with the same evidence.
+- **In-game** — Look for reward and shop menus during loading. Give starting talents time to show their actual rarities before falling back to the fixed list.
+- **Desktop + In-game** — Keep provisional starter lists out of the timeline while confirming cards. Show equal talent choices in replay advice and include verified co-op corpse offers in Run History.
+- **CLI** — Report equal picks and skip temporary empty recommendations while cards are loading.
 
 - **In-game** — Restore co-op advice for local chests, Grimoire rewards, Sandman purchases, late talent rerolls and known refugee or corpse offers. Ignore detached menus and wait for rerolled cards to settle.
 - **In-game** — Give advice for a single consumable, including when a heal would be wasted at full health.

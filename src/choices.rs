@@ -95,7 +95,13 @@ fn sandman_slots(raw: &str) -> Option<String> {
 fn describe(row: &coach::Row) -> Option<String> {
     let text = |key| row.get(key).and_then(Value::as_str);
     let number = |key| row.get(key).and_then(Value::as_u64);
-    if row.get("selection_blocked") == Some(&Value::Bool(true)) {
+    if row.get("selection_blocked") == Some(&Value::Bool(true))
+        || (text("bridge_provider") == Some("native")
+            && matches!(
+                text("menu_wait"),
+                Some("searching" | "confirming" | "retry")
+            ))
+    {
         return None;
     }
     let (serial, kind) = match (number("selection_serial"), text("selection_kind")) {

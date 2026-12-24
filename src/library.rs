@@ -162,6 +162,9 @@ struct Session {
     file: File,
     start: Instant,
     last: Row,
+    previous: Option<Snapshot>,
+    last_write_ms: u64,
+    pending_ms: Option<u64>,
 }
 
 impl Session {
@@ -175,6 +178,9 @@ impl Session {
             file,
             start: Instant::now(),
             last: Row::new(),
+            previous: None,
+            last_write_ms: 0,
+            pending_ms: None,
         })
     }
 
@@ -210,22 +216,78 @@ impl Session {
         }
     }
 
+    // Keep clock anchors at least once per second and immediately before
+    // a change. The live overlay and the save watcher still get every poll.
+    fn record(&mut self, mut event: Event) -> Result<()> {
+        let clock_only = matches!((&self.previous, &event.snapshot),
+            (Some(Snapshot::Fresh(prev)),Snapshot::Fresh(next)) if party_clock_tick(prev,next));
+        if clock_only && event.elapsed_ms.saturating_sub(self.last_write_ms) < 1000 {
+            self.pending_ms = Some(event.elapsed_ms);
+        } else {
+            if !clock_only {
+                self.flush_tick()?;
+            }
+            event.write(&mut self.file)?;
+            self.pending_ms = None;
+            self.last_write_ms = event.elapsed_ms;
+        }
+        if let Snapshot::Fresh(row) = &mut event.snapshot {
+            row.retain(|key, _| !key.starts_with("recording_"));
+        }
+        self.previous = Some(event.snapshot);
+        Ok(())
+    }
+
+    fn flush_tick(&mut self) -> Result<()> {
+        if let Some(elapsed_ms) = self.pending_ms.take() {
+            let snapshot = self.previous.take().expect("pending clock sample");
+            Event {
+                version: 1,
+                elapsed_ms,
+                snapshot,
+            }
+            .write(&mut self.file)?;
+        }
+        Ok(())
+    }
+
     fn close(&mut self, mut event: Event, watcher: &vault::Watcher) -> Result<()> {
         if let Snapshot::Fresh(row) = &mut event.snapshot
             && let Some(hash) = watcher.saved(continuity::id(&self.path).unwrap())
         {
             row.insert("recording_save".into(), hash.into());
         }
+        self.flush_tick()?;
         event.write(&mut self.file)?;
         Ok(())
     }
 
-    fn finish(self, root: &Path) -> Result<()> {
+    fn finish(mut self, root: &Path) -> Result<()> {
+        self.flush_tick()?;
         self.file.sync_all()?;
         drop(self.file);
         compress(&self.path)?;
         trim(root, Archive::Runs, &self.last)
     }
+}
+
+fn party_clock_tick(prev: &Row, next: &Row) -> bool {
+    let ms = |r: &Row| r.get("play_ms").and_then(|v| v.as_u64());
+    next.get("bridge_provider").is_some_and(|v| v == "native")
+        && crate::coach::party(next)
+        && matches!((ms(prev),ms(next)),(Some(a),Some(b)) if b>a && b-a<=1000)
+        && prev.len() == next.len()
+        && prev
+            .iter()
+            .all(|(k,v)| {
+                if k=="play_ms" || next.get(k)==Some(v) { return true; }
+                let limit=match k.as_str(){
+                    "current_hourglass_time"=>1.05,
+                    "current_hourglass_time_ratio"=>0.002,
+                    _=>return false,
+                };
+                matches!((v.as_f64(),next.get(k).and_then(|n|n.as_f64())),(Some(a),Some(b)) if b>0. && a>b && a-b<=limit)
+            })
 }
 
 pub(crate) fn restarted(old: &Row, row: &Row) -> bool {
@@ -273,7 +335,7 @@ fn awaiting_choices(sample: Option<&Snapshot>) -> bool {
     matches!(sample,Some(Snapshot::Fresh(row)) if row.get("bridge_provider").is_some_and(|s|s=="native") && match row.get("selection_kind").and_then(|v|v.as_str()){
         Some("shop")=>!row.contains_key("shop_slots"),
         Some("item_or_reward")=>!row.contains_key("stock_probe"),
-        Some("talent")=>!row.contains_key("offer_count")&&!row.contains_key("candidate_count"),
+        Some("talent")=>!row.contains_key("offer_count") && (!row.contains_key("candidate_count") || row.get("candidate_source").is_some_and(|v| v=="starter_roster")),
         _=>false,
     })
 }
@@ -381,7 +443,6 @@ pub(crate) fn capture_until(
     eprintln!("Automatic run recording ready");
     let mut active: Option<Session> = None;
     let mut closing: Option<(Session, Event)> = None;
-    let mut previous = None;
     let mut heartbeat = crate::bridge::runtime::Heartbeat::new(&root);
     let mut discovery = Discovery::default();
     let mut watcher = vault::Watcher::new(state);
@@ -436,7 +497,6 @@ pub(crate) fn capture_until(
                     });
                 row.insert("recording_parent".into(), parent.into());
                 active = Some(session);
-                previous = None;
             }
             active.as_mut().unwrap().last = row.clone();
             last_seen = Some(Instant::now());
@@ -462,7 +522,7 @@ pub(crate) fn capture_until(
             profile.wait_reason(),
         );
         if let Some(a) = &mut active
-            && let Some(mut ev) = Event::changed(a.start, &previous, sample)
+            && let Some(ev) = Event::changed(a.start, &a.previous, sample)
         {
             if status {
                 // Save & Quit can finish writing the profile after the menu appears.
@@ -471,11 +531,7 @@ pub(crate) fn capture_until(
                     tx.send(prior)?;
                 }
             } else {
-                ev.write(&mut a.file)?;
-                if let Snapshot::Fresh(row) = &mut ev.snapshot {
-                    row.retain(|key, _| !key.starts_with("recording_"));
-                }
-                previous = Some(ev.snapshot);
+                a.record(ev)?;
             }
         }
         if let Err(e) = watcher.poll(&root, done) {
@@ -589,6 +645,43 @@ pub(crate) mod tests {
         assert!(!session.expired(Duration::from_secs(142)));
         corrected.insert("combat_run".into(), 3.into());
         assert!(restarted(&session.last, &corrected));
+    }
+
+    #[test]
+    fn retain_timer_expiry_resets_and_jumps() {
+        let row = |ms: u64, time: f64| {
+            serde_json::json!({"hero_count":2,"bridge_provider":"native","play_ms":ms,"current_hourglass_time":time}).as_object().unwrap().clone()
+        };
+        assert!(party_clock_tick(&row(500, 2.), &row(750, 1.75)));
+        for time in [0., 0.1, 1080.] {
+            assert!(!party_clock_tick(&row(500, 2.), &row(750, time)));
+        }
+        assert!(!party_clock_tick(&row(500, 2.), &row(0, 1.75)));
+    }
+
+    #[test]
+    fn party_clock_thinning_preserves_edges_health_and_final_sample() {
+        let tmp = Temp::new();
+        fs::create_dir(tmp.0.join("recordings")).unwrap();
+        let mut session = Session::new(&tmp.0).unwrap();
+        for t in (0..=2250).step_by(250) {
+            let row = serde_json::json!({"bridge_provider":"native","hero_count":2,"play_ms":t,
+                "party_rows":[{},{"hp":if t<1750 {100} else {40}}]});
+            session
+                .record(Event {
+                    version: 1,
+                    elapsed_ms: t,
+                    snapshot: Snapshot::Fresh(row.as_object().unwrap().clone()),
+                })
+                .unwrap();
+        }
+        session.flush_tick().unwrap();
+        let times = fs::read_to_string(session.path)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<Event>(l).unwrap().elapsed_ms)
+            .collect::<Vec<_>>();
+        assert_eq!(times, [0, 1000, 1500, 1750, 2250]);
     }
 
     #[test]
@@ -855,4 +948,20 @@ fn menu_watch_interrupts_idle_wait_but_does_not_duplicate_fast_polls() {
     assert_eq!(polls.get(), 1);
     wait_for_menu(Duration::from_millis(25), &stop, changed);
     assert_eq!(polls.get(), 1);
+}
+
+#[test]
+fn starter_roster_does_not_slow_hand_confirmation() {
+    let mut discovery = Discovery::default();
+    let mut row = serde_json::json!({"selection_kind":"talent","bridge_provider":"native","candidate_source":"starter_roster","candidate_count":4,"menu_wait":"confirming"});
+    let mut interval = |r: &serde_json::Value| {
+        menu_interval(
+            Some(&Snapshot::Fresh(r.as_object().unwrap().clone())),
+            &mut discovery,
+        )
+        .as_millis()
+    };
+    assert_eq!(interval(&row), 25);
+    row.as_object_mut().unwrap().remove("candidate_source");
+    assert_eq!(interval(&row), 250);
 }
