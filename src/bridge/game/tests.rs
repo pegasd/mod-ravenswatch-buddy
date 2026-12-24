@@ -1179,3 +1179,36 @@ fn coop_dialogue_needs_the_local_window_even_without_a_pause() {
     g.q(0x4eab0, 0);
     assert!(!read(&g, 0).contains_key("selection_context"));
 }
+
+#[test]
+fn coop_visible_rewards_include_single_consumables_and_three_card_chests() {
+    for ids in [
+        &["Defensive_Gain_Charge", "Damage_Attack", "Dash_Gain_Charge"][..],
+        &["Power_Up_Vitality"],
+        &["Power_Up_Heal", "Power_Up_Damage", "Power_Up_Armor"],
+        &["Power_Up_Heal"],
+    ] {
+        let mut g = reward_menu(ids.len() as u64);
+        bind_client(&mut g);
+        for (i, id) in (0..).zip(ids) {
+            let item = 0x23000 + i * 0x1000;
+            g.q(0x22000 + i * 8, item);
+            g.offer_item(item, id);
+        }
+        let mut menus = menus::Menus::default();
+        party_menu(&g, &mut menus, 2, [0, 1, 0]);
+        let mut row = party_menu(&g, &mut menus, 2, [0, 1, 0]);
+        assert_eq!(row["stock_probe"], ids.join("|"));
+        let advice = crate::item_coach::recommend(&row).unwrap();
+        assert!(crate::hud::advice(&crate::Snapshot::Fresh(row.clone())).is_some());
+        if ids.len() == 1 {
+            assert!(advice.title.starts_with("Take"));
+            if ids[0] == "Power_Up_Heal" {
+                row.insert("hp".into(), 133.into());
+                let full = crate::item_coach::recommend(&row).unwrap();
+                assert_eq!(full.detail, "Already at full health");
+                assert!(!full.title.starts_with("Take"));
+            }
+        }
+    }
+}
