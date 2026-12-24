@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **In-game** — Apply Dreamcatcher discounts to prices and affordability checks for Lise, Afiong, Fedelma and Finn. Calculate Finn’s two-talent price separately so rounding matches the full trade.
+
 ## [0.4.1] - 2026-12-24
 
 Buddy starts preparing the overlay while your chapter loads and checks for choices more often. Resuming a run after Save & Quit also keeps your history together when you collect Hourglass rewards right away.
