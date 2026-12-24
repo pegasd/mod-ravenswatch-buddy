@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- **In-game** — Restore co-op advice for local chests, Grimoire rewards, Sandman purchases, late talent rerolls and known refugee or corpse offers. Ignore detached menus and wait for rerolled cards to settle.
+- **In-game** — Give advice for a single consumable, including when a heal would be wasted at full health.
 - **In-game** — Apply Dreamcatcher discounts to prices and affordability checks for Lise, Afiong, Fedelma and Finn. Calculate Finn’s two-talent price separately so rounding matches the full trade.
 
 ## [0.4.1] - 2026-12-24
