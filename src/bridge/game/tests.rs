@@ -395,6 +395,11 @@ fn native_grimoire_reaches_hud_while_paused() {
     assert!(sample().is_none());
     let (title, detail) = sample().expect("confirmed Grimoire cards should reach the HUD");
     assert!(format!("{title} {detail}").contains("Chapter"));
+    bind_client(&mut g);
+    let mut menus = menus::Menus::default();
+    party_menu(&g, &mut menus, 2, [0, 1, 0]);
+    let row = party_menu(&g, &mut menus, 2, [0, 1, 0]);
+    assert!(crate::hud::advice(&crate::Snapshot::Fresh(row)).is_some());
 }
 
 #[test]
@@ -1002,4 +1007,98 @@ fn separate_ally_scores_must_be_distinct_positive_and_consistent() {
     assert_eq!(ally["dealt_attack"], 0.);
     g.q(0x28000, 0);
     assert!(frame(&g).get("damage").is_none());
+}
+
+fn bind_client(g: &mut Fixture) {
+    g.0.resize(0x50000, 0);
+    const SESSION: u64 = 0x4a000;
+    const SCENE: u64 = 0x4b000;
+    const UI: u64 = 0x4c000;
+    let entity = g.ptr(MENU + 8).unwrap();
+    g.q(LOCAL + 0x1dd0, SESSION);
+    g.q(SESSION, g.base() + allies::SESSION);
+    g.q(SESSION + 0x10, SCENE);
+    g.q(SCENE, g.base() + 0xf009c8);
+    g.q(SCENE + 0x230, SESSION);
+    g.q(BODY + 0x30, SCENE);
+    g.q(entity + 0x30, SCENE);
+    g.q(entity + 0x198, 2);
+    g.q(entity + 0x208, UI);
+    g.q(MENU + 0x100, UI);
+    g.q(UI, g.base() + 0xed7c98);
+    g.q(UI + 8, entity);
+    g.q(UI + 0x78, entity);
+    g.q(UI + 0x88, 0x4d000);
+    g.q(0x4d000, g.base() + 0xf54958);
+    g.q(SCENE + 0x240, 0x4e000);
+    g.q(0x4e000, g.base() + 0xf04ea0);
+    g.q(0x4e010, SCENE);
+    g.q(0x4e028, g.base() + 0xf44938);
+    g.q(0x4e028 + 0x290, 0x4f000);
+    g.q(0x4f000, g.base() + 0xf52ca8);
+    g.q(0x4d290, 0x4f000);
+    g.q(0x4d298, 0x4e800);
+    g.q(0x4e800, g.base() + 0xf53720);
+    g.q(0x4ea90, 0x4f000);
+    g.q(0x4eab0, 0x4d000);
+}
+
+fn party_menu(
+    g: &Fixture,
+    menus: &mut menus::Menus,
+    count: u8,
+    flags: [u8; 3],
+) -> crate::coach::Row {
+    let mut row = json!({"hero_name":"Scarlet","level":3,"hp":70,"max_hp":133,
+        "hero_count":count,"game_session_size":count,"local_confirmed":true,
+        "bridge_provider":"native","game_build":"verified","inventory_status":"reconciled",
+        "item_stacks":{},"held_talents":"Skill Controller Defensive Human Quest",
+        "rerolls":5,"skill_menu":flags[0],"item_menu":flags[1],"shop":flags[2],"paused":0});
+    menus.observe(g, LOCAL, row.as_object_mut().unwrap());
+    row.as_object().unwrap().clone()
+}
+
+#[test]
+fn coop_requires_a_current_client_window_and_two_matching_hands() {
+    let mut g = reward_menu(2);
+    g.q(0x22000, 0x23000);
+    g.q(0x22008, 0x24000);
+    g.offer_item(0x23000, "Reduce_All_DS_Price");
+    g.offer_item(0x24000, "Dash_Gain_Charge");
+    g.offer_item(0x25000, "Reduce_Dash_CD");
+    bind_client(&mut g);
+    for count in 2..=4 {
+        let mut menus = menus::Menus::default();
+        let mut hand = |g: &Fixture| party_menu(g, &mut menus, count, [0, 1, 0]);
+        g.q(0x22000, 0x23000);
+        assert!(!hand(&g).contains_key("stock_probe"));
+        let row = hand(&g);
+        assert!(crate::party::local_menu(&row));
+        assert_eq!(row["stock_probe"], "Reduce_All_DS_Price|Dash_Gain_Charge");
+        assert!(crate::hud::advice(&crate::Snapshot::Fresh(row)).is_some());
+        g.q(0x22000, 0x25000);
+        assert!(!hand(&g).contains_key("stock_probe"));
+        assert_eq!(hand(&g)["roll_index"], 2);
+        for at in [
+            0x20830,
+            0x4a010,
+            0x4b230,
+            0x4c078,
+            0x4c088,
+            0x4d290,
+            0x4d298,
+            0x4eab0,
+            LOCAL + 0x1dc8,
+            0x21270,
+        ] {
+            let prev = g.bytes::<8>(at).unwrap();
+            g.q(at, 0);
+            for _ in 0..2 {
+                assert!(!hand(&g).contains_key("stock_probe"));
+            }
+            g.put(at, &prev);
+            assert!(!hand(&g).contains_key("stock_probe"));
+            assert!(hand(&g).contains_key("stock_probe"));
+        }
+    }
 }

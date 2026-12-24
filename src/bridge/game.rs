@@ -355,8 +355,8 @@ impl Reader {
                 row.insert("melody_notes".into(), current.into());
                 row.insert("melody_required".into(), required.into());
             }
-            self.menus.observe(game, hero, row);
             self.allies.observe(game, hero, row);
+            self.menus.observe(game, hero, row);
             if row.get("skill_menu") == Some(&1.into())
                 && row.get("item_menu") == Some(&0.into())
                 && row.get("level") == Some(&1.into())

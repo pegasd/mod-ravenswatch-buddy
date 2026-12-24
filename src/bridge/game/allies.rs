@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const SCORE_CLASS: u64 = 0xf07e68;
-const SESSION: u64 = 0xf21518;
+pub(super) const SESSION: u64 = 0xf21518;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Peer {
