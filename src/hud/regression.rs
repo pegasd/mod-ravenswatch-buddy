@@ -627,7 +627,9 @@ fn audit(input: impl BufRead) -> Result<Report> {
             replay.report.signals.insert("unavailable_damage_counter");
         }
         if let Some(status) = text(&row, "buddy_status") {
-            replay.finish(if replay.finale.recovered_victory(&row) {
+            replay.finish(if replay.finale.recovered_defeat(&row) {
+                "defeat"
+            } else if replay.finale.recovered_victory(&row) {
                 "victory"
             } else if status == "ready" {
                 text(&row, "run_outcome").unwrap_or("")

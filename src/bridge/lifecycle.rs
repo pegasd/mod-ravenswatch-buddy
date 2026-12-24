@@ -187,7 +187,7 @@ impl Ending {
     pub fn observe(&mut self, row: &crate::coach::Row) {
         self.party |= crate::coach::party(row);
         self.observe_finish(row);
-        self.loss_sequence = false;
+        self.loss_sequence = crate::party::confirmed_defeat(row);
         let n = |key: &str| row.get(key).and_then(|v| v.as_u64());
         let Some(now) = n("play_ms").filter(|_| {
             !self.party
@@ -686,4 +686,45 @@ fn startup_banner_clears_on_direct_resume_and_never_resets_a_live_run() {
     assert!(journal.phase.playing && journal.phase.opening);
     assert_eq!(journal.phase.chapter, Some(2));
     assert_eq!(journal.phase.run, 1);
+}
+
+#[test]
+fn co_op_wipe_requires_the_game_signal_and_every_ally() {
+    use serde_json::json;
+    let row = json!({"hero_count":2,"game_session_size":2,"bridge_provider":"native","game_build":"verified",
+        "local_confirmed":true,"hp":0,"revives":0,"victory_sequence":0,"defeat_sequence":1,
+        "party_rows":[{},{"observed_health":true,"slot":1,"hp":0}]});
+    let mut end = Ending::default();
+    let mut replay = crate::combat::RecordedFinish::default();
+    let ready = json!({"buddy_status":"ready"});
+    for (field, val) in [
+        ("defeat_sequence", json!(0)),
+        ("revives", json!(1)),
+        ("local_confirmed", json!(false)),
+        (
+            "party_rows",
+            json!([{},{"observed_health":true,"slot":1,"hp":160}]),
+        ),
+        ("party_rows", json!([{}, {}])),
+        ("game_session_size", json!(3)),
+        ("victory_sequence", json!(1)),
+    ] {
+        end.observe(row.as_object().unwrap());
+        replay.observe(row.as_object().unwrap());
+        assert_eq!(end.defeat_source(), Some("defeat_sequence"));
+        assert!(replay.recovered_defeat(ready.as_object().unwrap()));
+        assert!(
+            !replay.recovered_defeat(
+                json!({"buddy_status":"ready","recording_save":"saved"})
+                    .as_object()
+                    .unwrap()
+            )
+        );
+        let mut other = row.clone();
+        other[field] = val;
+        end.observe(other.as_object().unwrap());
+        replay.observe(other.as_object().unwrap());
+        assert_eq!(end.defeat_source(), None);
+        assert!(!replay.recovered_defeat(ready.as_object().unwrap()));
+    }
 }

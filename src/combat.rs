@@ -580,6 +580,7 @@ impl AdventureFinish {
 
 #[derive(Default)]
 pub(crate) struct RecordedFinish {
+    party_defeat: bool,
     finale: AdventureFinish,
     party_seen: bool,
 }
@@ -587,10 +588,12 @@ pub(crate) struct RecordedFinish {
 impl RecordedFinish {
     pub(crate) fn gap(&mut self) {
         self.finale = Default::default();
+        self.party_defeat = false;
     }
 
     pub(crate) fn observe(&mut self, row: &Row) {
         let num = |key| row.get(key).and_then(|v| v.as_u64());
+        self.party_defeat = crate::party::confirmed_defeat(row);
         self.party_seen |= crate::coach::party(row);
         if !self.party_seen
             && num("chapter") == Some(2)
@@ -609,6 +612,13 @@ impl RecordedFinish {
         } else {
             self.finale = Default::default();
         }
+    }
+
+    pub(crate) fn recovered_defeat(&self, marker: &Row) -> bool {
+        self.party_defeat
+            && marker.get("buddy_status").and_then(|v| v.as_str()) == Some("ready")
+            && !marker.contains_key("recording_save")
+            && !marker.contains_key("run_outcome")
     }
 
     pub(crate) fn recovered_victory(&self, marker: &Row) -> bool {

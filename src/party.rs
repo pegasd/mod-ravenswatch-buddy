@@ -80,6 +80,29 @@ pub(crate) fn confirmed_local(row: &Row) -> bool {
     })
 }
 
+// A downed player can still be rescued. Require the game's loss sequence
+// and a complete current party before treating an exit as a wipe.
+pub(crate) fn confirmed_defeat(row: &Row) -> bool {
+    let zero = |hp: Option<&Value>| hp.and_then(Value::as_f64) == Some(0.);
+    confirmed_local(row)
+        && row.get("bridge_provider").and_then(Value::as_str) == Some("native")
+        && row.get("game_build").and_then(Value::as_str) == Some("verified")
+        && n(row, "defeat_sequence") == Some(1)
+        && n(row, "victory_sequence") == Some(0)
+        && n(row, "revives") == Some(0)
+        && zero(row.get("hp"))
+        && row
+            .get("party_rows")
+            .and_then(Value::as_array)
+            .is_some_and(|players| {
+                players.iter().enumerate().skip(1).all(|(i, p)| {
+                    p.get("slot").and_then(Value::as_u64) == Some(i as u64)
+                        && p.get("observed_health") == Some(&Value::Bool(true))
+                        && zero(p.get("hp"))
+                })
+            })
+}
+
 // Only the native reader marks a confirmed menu. Legacy room events are shared.
 pub(crate) fn local_menu(row: &Row) -> bool {
     confirmed_local(row)

@@ -858,6 +858,7 @@ impl Progress {
                     {
                         "Victory"
                     }
+                    "ready" if self.finale.recovered_defeat(&row) => "Defeat",
                     // Earlier Bridge builds lost the win when the game clock froze.
                     "ready" if self.finale.recovered_victory(&row) => "Victory",
                     // Legacy recordings predate difficulty telemetry. Avalon can lead to the epilogue.
