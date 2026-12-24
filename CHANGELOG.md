@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop + In-game** — Record teammates’ heroes and health when Bridge can verify the full party. Switch heroes in Run History to see their health. Ally damage stays unavailable unless the game provides a separate, verified score.
+
 ### Fixed
 
 - **In-game** — Apply Dreamcatcher discounts to prices and affordability checks for Lise, Afiong, Fedelma and Finn. Calculate Finn’s two-talent price separately so rounding matches the full trade.
