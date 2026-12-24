@@ -561,7 +561,11 @@ fn menu_read(
     if *active != key {
         reads.push(MenuRead {
             kind,
-            opened_ms: elapsed,
+            opened_ms: if kind == "dialogue" {
+                elapsed.saturating_sub(number(row, "menu_discovery_ms").unwrap_or(0))
+            } else {
+                elapsed
+            },
             confirmed_ms: None,
             last_wait: None,
         });
@@ -839,6 +843,36 @@ mod tests {
         close["item_stacks"]["Dash_Apply_Vulnerable"] = json!(1);
         let report = check(&[open.clone(), close.clone(), close.clone()]);
         assert_eq!((report.inventory_picks, report.selections), (1, 0));
+        let mut team_open = open.clone();
+        let mut team_close = close.clone();
+        for row in [&mut team_open, &mut team_close] {
+            row.as_object_mut().unwrap().extend(
+                json!({"hero_count":2,"game_session_size":2,"local_confirmed":true,
+                "game_build":"verified","skill_menu":0,"shop":0,"paused":0})
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+        }
+        assert_eq!(
+            check(&[team_open.clone(), team_close.clone()]).inventory_picks,
+            0
+        );
+        team_open["local_menu"] = json!(true);
+        assert_eq!(
+            check(&[team_open.clone(), team_close.clone()]).inventory_picks,
+            1
+        );
+        for (key, value) in [
+            ("local_confirmed", json!(false)),
+            ("item_menu", json!(1)),
+            ("game_session_size", json!(3)),
+            ("game_build", json!("unknown")),
+        ] {
+            let mut lost = team_close.clone();
+            lost[key] = value;
+            assert_eq!(check(&[team_open.clone(), lost]).inventory_picks, 0);
+        }
         for (k, v) in [
             ("chapter", json!(1)),
             ("play_ms", json!(532639)),
