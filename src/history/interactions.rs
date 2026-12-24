@@ -1,4 +1,4 @@
-// Reconstruct transactions only from confirmed solo observations.
+// Reconstruct transactions only from confirmed local observations.
 use crate::{coach::Row, items};
 
 #[derive(Debug, PartialEq)]
@@ -18,6 +18,7 @@ impl Transaction {
 #[derive(Default)]
 pub(crate) struct Interactions {
     shop: Option<Stock>,
+    party_shop: Option<(u64, u64, u64)>,
     camp: Option<Row>,
 }
 struct Stock {
@@ -107,12 +108,34 @@ impl Stock {
 }
 impl Interactions {
     pub(crate) fn observe(&mut self, row: &Row) -> Option<Transaction> {
+        if crate::coach::party(row) {
+            self.camp = None;
+            let old = self.shop.take();
+            let previous = self.party_shop.take();
+            if !crate::party::local_menu(row) || row.get("shop") != Some(&1.into()) {
+                return None;
+            }
+            let key = (
+                row.get("combat_run")?.as_u64()?,
+                row.get("hero_count")?.as_u64()?,
+                row.get("play_ms")?.as_u64()?,
+            );
+            self.shop = Stock::read(row);
+            self.party_shop = Some(key);
+            let (run, count, time) = previous?;
+            if run != key.0 || count != key.1 || key.2.checked_sub(time)? > 1250 {
+                return None;
+            }
+            return old?.purchase(self.shop.as_ref()?, row);
+        }
+        if self.party_shop.take().is_some() {
+            self.shop = None;
+        }
         if row
             .get("bridge_provider")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             != "native"
-            || crate::coach::party(row)
             || row.get("hero_count").and_then(|v| v.as_u64()) != Some(1)
             || row.get("game_session_size").and_then(|v| v.as_u64()) != Some(1)
             || row.contains_key("hero_binding_lost")
@@ -379,4 +402,34 @@ fn melusine_victor_trade_needs_both_sides_of_the_exchange() {
     );
     after["crit_chance"] = 0.04.into();
     assert_eq!(event(&after), None);
+}
+
+#[test]
+fn party_upgrade_requires_two_verified_local_shop_frames() {
+    use serde_json::json;
+    let before = json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,
+        "local_confirmed":true,"local_menu":true,"combat_run":1,"play_ms":232715,
+        "shop":1,"selection_screen":"SandmanMenu","selection_kind":"shop",
+        "selection_serial":4,"shop_slots_status":"sampled","shop_slots_matched":6,
+        "hero_name":"Scarlet","hp":133,"chapter":0,"shards":74,"reduce_sandman_dream_shard_prices":1,
+        "talent_tiers":"Skill Controller Defensive Human Quest=0",
+        "shop_slots":"Power_Up_Sandman_Minor_Shield=0|Power_Up_Sandman_Minor_Strength=0|Power_Up_Sandman_Medium_Duplicate_Common_Object=0|Power_Up_Sandman_Medium_Upgrade_2_Talent=0|Power_Up_Sandman_Major_Upgrade_Talent_To_Legendary=0|Temp_Dmg_Per_Health_Globe=0"});
+    let mut after = before.clone();
+    after["talent_tiers"] = json!("Skill Controller Defensive Human Quest=1");
+    after["shards"] = json!(4);
+    for (field, value, ok) in [
+        ("play_ms", json!(232965), true),
+        ("local_menu", json!(false), false),
+        ("combat_run", json!(2), false),
+        ("play_ms", json!(235000), false),
+        ("selection_serial", json!(5), false),
+    ] {
+        let mut history = Interactions::default();
+        assert_eq!(history.observe(before.as_object().unwrap()), None);
+        let mut sample = after.clone();
+        sample[field] = value;
+        let result = history.observe(sample.as_object().unwrap());
+        assert_eq!(result.is_some_and(|t| t.label().contains("70 shards")), ok);
+        assert_eq!(history.observe(sample.as_object().unwrap()), None);
+    }
 }
