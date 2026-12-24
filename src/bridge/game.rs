@@ -322,8 +322,10 @@ impl Reader {
         let shop = (game.base() + menus::SANDMAN).to_le_bytes();
         let find_ui = memchr::memmem::Finder::new(&ui);
         let find_shop = memchr::memmem::Finder::new(&shop);
-        for _ in 0..32 {
-            if self.loading_bytes >= LIMIT || start.elapsed() >= std::time::Duration::from_millis(3)
+        // Always scan one block, even if allocation or scheduling used the budget.
+        for block_index in 0..32 {
+            if self.loading_bytes >= LIMIT
+                || (block_index > 0 && start.elapsed() >= std::time::Duration::from_millis(3))
             {
                 break;
             }
