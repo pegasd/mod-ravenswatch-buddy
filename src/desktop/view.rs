@@ -714,7 +714,12 @@ impl App {
                         ui.label("Safety copy of your profile before a restore. No saved chapter.");
                         return;
                     }
-                    if selected != 0 && row.contains_key("peer_partial") {
+                    if selected != 0 && row.get("observed_health").and_then(|v| v.as_bool()) == Some(true) {
+                        stats::show(ui, row);
+                        if !row.contains_key("damage") {
+                            ui.label(small("Ally damage unavailable on this device"));
+                        }
+                    } else if selected != 0 && row.contains_key("peer_partial") {
                         ui.horizontal_wrapped(|ui|{
                             ui.label(small("Observed locally"));
                             if let Some(hits) = num(row,"enemy_hits") {

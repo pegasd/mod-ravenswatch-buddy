@@ -31,7 +31,10 @@ impl App {
             .unwrap_or(total);
         paper(ui.ctx()).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let label = if row.contains_key("peer_partial") && row.contains_key("epoch") {
+                let label = if row.contains_key("peer_partial")
+                    && row.contains_key("epoch")
+                    && text(row, "bridge_provider") != "native"
+                {
                     "Chapter damage"
                 } else if saved.is_none()
                     && text(row, "grant_history") == "resumed"

@@ -276,7 +276,7 @@ fn talents(g: &impl Image, m: u64, hero: u64, row: &Row) -> Option<Row> {
 
 // Start near the last validated UI without trusting a previous menu pointer.
 // Keep both sides of the containing allocation in the search.
-fn search_order(mut ranges: Vec<Region>, hint: Option<u64>) -> Vec<Region> {
+pub(super) fn search_order(mut ranges: Vec<Region>, hint: Option<u64>) -> Vec<Region> {
     if let Some(ui) = hint {
         if let Some(range) = ranges.iter_mut().find(|r| r.contains(&ui)) {
             let start = range.start;
