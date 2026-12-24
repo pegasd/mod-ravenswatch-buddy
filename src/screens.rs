@@ -41,13 +41,13 @@ fn paid_trade(row: &Row, name: &str) -> Option<String> {
         return Some(match name {
             "Arjan" => format!("Copy costs {cost} shards · {alternative}"),
             "Afiong" => "Take free crit chance or crit damage".into(),
-            _ => format!("{cost} shards needed · {alternative}"),
+            _ => format!("Costs {cost} shards · {alternative}"),
         });
     }
     Some(match name {
         "Finn" => match price(200) {
             Some(two) if balance.is_none_or(|n| n >= two) => {
-                format!("Random upgrades · 1 for {cost} shards · 2 for {two}")
+                format!("Random talents · 1 for {cost} shards · 2 for {two}")
             }
             _ => format!("{cost} shards · {offer}"),
         },
@@ -626,6 +626,50 @@ fn arjan_uses_the_global_discount_for_price_and_affordability() {
         detail(&row),
         "Copy costs 89 shards · Consumable costs 5 Armor"
     );
+    row["reduce_all_dream_shard_prices"] = Value::Null;
+    assert!(!detail(&row).contains("shards"));
+}
+
+#[test]
+fn camp_discounts_apply_to_prices_and_balances_but_not_payouts() {
+    let mut row = serde_json::json!({"hero_name":"Pied Piper","hp":90,"hero_count":1,"game_session_size":1,
+        "selection_screen":"SelectionMenu","selection_kind":"refugee",
+        "dream_shard_costs_modifier":1,"reduce_all_dream_shard_prices":0.6561000347137451,
+        "reduce_sandman_dream_shard_prices":0.5});
+    let detail = |r: &Value| match classify(r.as_object().unwrap()) {
+        Screen::Hint(h) => h.detail,
+        _ => panic!("missing camp hint"),
+    };
+    for (id, price, free) in [
+        ("Child_3", 26, "+1 Vitality free"),
+        ("Woman_1", 65, "Half heal free"),
+        ("Woman_3", 65, "Take free crit"),
+        ("Old_Man_3", 65, "Free Strength"),
+    ] {
+        row["selection_context"] = format!("Refugee_Scenario_{id}").into();
+        row["shards"] = price.into();
+        assert!(detail(&row).starts_with(&format!("{price} shards")));
+        row["shards"] = (price - 1).into();
+        assert!(detail(&row).contains(free));
+    }
+    row["shards"] = 130.into();
+    assert!(!detail(&row).contains("2 for"));
+    row["shards"] = 131.into();
+    assert!(detail(&row).contains("1 for 65 shards · 2 for 131"));
+    row["selection_context"] = "Refugee_Scenario_Old_Woman_1".into();
+    assert!(detail(&row).contains("100 shards"));
+}
+
+#[test]
+fn lise_requires_reliable_global_prices_and_ignores_shop_discounts() {
+    let mut row = serde_json::json!({"dream_shard_costs_modifier":1,
+        "reduce_all_dream_shard_prices":1,"reduce_sandman_dream_shard_prices":0.5});
+    let detail = |r: &Value| paid_trade(r.as_object().unwrap(), "Lise").unwrap();
+    assert!(detail(&row).starts_with("40 shards"));
+    row["run_modifiers"] = "HigherPrices".into();
+    assert!(!detail(&row).contains("shards"));
+    row["dream_shard_costs_modifier"] = 2.into();
+    assert!(detail(&row).starts_with("80 shards"));
     row["reduce_all_dream_shard_prices"] = Value::Null;
     assert!(!detail(&row).contains("shards"));
 }
