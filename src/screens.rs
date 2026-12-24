@@ -18,6 +18,44 @@ fn hint(title: &str, detail: &str) -> Screen {
     })
 }
 
+fn paid_trade(row: &Row, name: &str) -> Option<String> {
+    let (base, offer, alternative) = match name {
+        "Arjan" => (100, "Duplicate a random object", "Consumable costs 5 Armor"),
+        "Lise" => (40, "+5 Vitality", "+1 Vitality free"),
+        "Afiong" => (100, "Crit chance and crit damage", "Choose one for free"),
+        "Fedelma" => (100, "Full heal and +15 Vitality", "Half heal free"),
+        "Finn" => (100, "Random talent upgrade", "Free Strength"),
+        _ => return None,
+    };
+    // Truncate each complete price. Arjan charged 89 at 0.899999976.
+    let price = |base: u32| {
+        crate::items::global_price_factor(row)
+            .map(|factor| (f64::from(base) * factor).floor() as u32)
+            .filter(|&n| n > 0)
+    };
+    let Some(cost) = price(base) else {
+        return Some(format!("{offer} · {alternative}"));
+    };
+    let balance = crate::items::balance(row);
+    if balance.is_some_and(|n| n < cost) {
+        return Some(match name {
+            "Arjan" => format!("Copy costs {cost} shards · {alternative}"),
+            "Afiong" => "Take free crit chance or crit damage".into(),
+            _ => format!("{cost} shards needed · {alternative}"),
+        });
+    }
+    Some(match name {
+        "Finn" => match price(200) {
+            Some(two) if balance.is_none_or(|n| n >= two) => {
+                format!("Random upgrades · 1 for {cost} shards · 2 for {two}")
+            }
+            _ => format!("{cost} shards · {offer}"),
+        },
+        "Lise" => format!("{cost} shards for 5 Vitality · {alternative}"),
+        _ => format!("{cost} shards · {offer}"),
+    })
+}
+
 pub(crate) fn context(row: &Row) -> Option<&str> {
     // Room events may belong to a different player. Use the confirmed local interaction.
     if !crate::coach::party(row)
@@ -171,26 +209,12 @@ pub fn classify(row: &Row) -> Screen {
         }
         let resident = crate::history::scenario_name(source);
         let stars = row.get("rerolls").and_then(Value::as_u64);
-        let short = |cost| crate::items::balance(row).is_some_and(|n| n < cost);
+        if let Some(name) = resident
+            && let Some(detail) = paid_trade(row, name)
+        {
+            return hint(name, &detail);
+        }
         let cost = match resident {
-            Some("Arjan") => {
-                // Arjan took 89 shards at the recorded 0.899999976 multiplier.
-                let Some(price) = crate::items::global_price_factor(row)
-                    .map(|factor| (100. * factor).floor() as u32)
-                    .filter(|&n| n > 0)
-                else {
-                    return hint(
-                        "Arjan",
-                        "Duplicate a random object · Or pay 5 Armor for a consumable",
-                    );
-                };
-                let detail = if short(price) {
-                    format!("Copy costs {price} shards · Consumable costs 5 Armor")
-                } else {
-                    format!("{price} shards · Duplicate a random object")
-                };
-                return hint("Arjan", &detail);
-            }
             Some("Shylock") => "Rare → 300 shards · Epic → 450 · Check sets first",
             Some("Maria") => "Swap within a rarity or keep your set and take a consumable",
             Some("Dodger") => "Keep your object for a Star or trade for a random one",
@@ -208,16 +232,8 @@ pub fn classify(row: &Row) -> Screen {
             Some("King’s Man") => "200 shards cost 6 Damage or 10 Armor",
             Some("Hua") if low || stars == Some(0) => "Take the free heal and save your Stars",
             Some("Hua") => "1 Star reveals 3 locations · Healing is free",
-            Some("Afiong") if short(100) => "Take free crit chance or crit damage",
-            Some("Afiong") => "100 shards boosts both crit chance and crit damage",
             Some("Cowherd") if stars == Some(0) => "Requires at least 1 Star",
             Some("Cowherd") => "1 Star for 160 shards · 2 for 3 consumables",
-            Some("Fedelma") if short(100) => "Take the free half heal",
-            Some("Fedelma") => "100 shards for full healing and 15 Vitality",
-            Some("Finn") if short(100) => "Take free Strength before a fight",
-            Some("Finn") => "100 shards per random talent upgrade · Up to two",
-            Some("Lise") if short(40) => "Decline payment for 1 Vitality",
-            Some("Lise") => "40 shards for 5 Vitality · 1 for free",
             Some("Rosina") if risky => "Blue potion · Take 50 Shield",
             Some("Rosina") => "Red · Strength for 90s · Blue · Shield",
             _ => trade,
