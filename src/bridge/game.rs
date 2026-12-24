@@ -381,7 +381,7 @@ impl Reader {
     pub fn menu_changed(&self, game: &impl Image) -> bool {
         self.scene
             .as_ref()
-            .is_some_and(|scene| scene.menu_changed(game, self.flags))
+            .is_some_and(|scene| scene.menu_changed(game, self.flags) || self.menus.changed(game))
     }
 
     pub fn enrich(&mut self, game: &impl Image, row: &mut crate::coach::Row) {

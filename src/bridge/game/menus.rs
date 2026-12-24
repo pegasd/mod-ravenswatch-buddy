@@ -100,12 +100,16 @@ fn desktop(g: &impl Image, scene: u64) -> Option<u64> {
 
 // Co-op keeps ticking during conversations. Check the foreground selection
 // layer before starting any search for a dialogue controller.
-fn selection_frame(g: &impl Image, scene: u64) -> Option<u64> {
+fn selection_layer(g: &impl Image, scene: u64) -> Option<u64> {
     let main = g.ptr(scene + 0x240)? + 0x28;
     if !(6..=32).contains(&g.word(main + 0x348)?) {
         return None;
     }
-    let layer = g.ptr(g.ptr(main + 0x340)? + 5 * 8)?;
+    g.ptr(g.ptr(main + 0x340)? + 5 * 8)
+}
+
+fn selection_frame(g: &impl Image, scene: u64) -> Option<u64> {
+    let layer = selection_layer(g, scene)?;
     let frame = g.ptr(layer + 0x2b0)?;
     (g.typed(frame, 0xf54958)
         && g.word(frame + 0x288)? == 10
@@ -397,6 +401,8 @@ fn distant_tail_does_not_hide_nearby_lower_pages() {
 #[derive(Default)]
 pub(super) struct Menus {
     kind: Option<Kind>,
+    watch: Option<(u64, Option<u64>)>,
+    foreground: Option<u64>,
     scene: Option<u64>,
     serial: u64,
     ranges: Vec<Region>,
@@ -570,28 +576,42 @@ impl Menus {
         None
     }
 
+    // A changed layer only wakes the reader. sample() still verifies ownership.
+    pub(super) fn changed(&self, g: &impl Image) -> bool {
+        self.watch
+            .is_some_and(|(address, previous)| g.ptr(address) != previous)
+    }
+
     pub(super) fn observe(&mut self, g: &impl Image, hero: u64, row: &mut Row) {
         let mut active = Kind::active(row);
         let mut scene = None;
+        let mut foreground = None;
+        self.watch = None;
         if active.is_none()
             && crate::party::confirmed_local(row)
             && ["skill_menu", "item_menu", "shop", "paused"]
                 .iter()
                 .all(|&k| row.get(k).and_then(|v| v.as_u64()) == Some(0))
             && let Some(current) = client_scene(g, hero)
-            && selection_frame(g, current).is_some()
+            && let Some(layer) = selection_layer(g, current)
         {
-            scene = Some(current);
-            active = Some(Kind::Dialogue);
+            self.watch = Some((layer + 0x2b0, g.ptr(layer + 0x2b0)));
+            foreground = selection_frame(g, current);
+            if foreground.is_some() {
+                scene = Some(current);
+                active = Some(Kind::Dialogue);
+            }
         } else if active.is_some_and(|kind| kind != Kind::Talent) && crate::coach::party(row) {
             scene = client_scene(g, hero);
             if scene.is_none() {
                 active = None;
             }
         }
-        if active != self.kind || self.scene != scene {
+        if active != self.kind || self.scene != scene || self.foreground != foreground {
             *self = Self {
                 kind: active,
+                foreground,
+                watch: self.watch,
                 scene,
                 last_ui: self.last_ui,
                 candidates: std::mem::take(&mut self.candidates),
@@ -636,7 +656,12 @@ impl Menus {
             }
             // Pausing alone is ambiguous. Request a brief faster scan without publishing a choice.
             if kind == Kind::Dialogue && !self.exhausted && self.located.is_none() {
-                row.insert("recording_dialogue_probe".into(), "search".into());
+                let probe = if self.foreground.is_some() {
+                    "foreground"
+                } else {
+                    "search"
+                };
+                row.insert("recording_dialogue_probe".into(), probe.into());
             }
             self.pending = None;
             return;
@@ -652,7 +677,12 @@ impl Menus {
             if kind != Kind::Dialogue {
                 row.insert("menu_wait".into(), "confirming".into());
             } else {
-                row.insert("recording_dialogue_probe".into(), "confirm".into());
+                let probe = if self.foreground.is_some() {
+                    "foreground_confirm"
+                } else {
+                    "confirm"
+                };
+                row.insert("recording_dialogue_probe".into(), probe.into());
             }
             self.pending = Some((sample, stars, menu));
             return;

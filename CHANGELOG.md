@@ -13,6 +13,11 @@
 
 ### Fixed
 
+- **Desktop + In-game** — Recognize co-op defeats when the whole party stays down after Death’s Door and the game exits between samples of the loss signal.
+- **In-game** — Check for local co-op dialogue changes between polls and keep searching quickly while the selection window is visible.
+- **Desktop + CLI** — Recover verified local Sandman purchases, talent upgrades and supported corpse gains in co-op, including after a pause.
+- **CLI** — Include the initial menu scan when measuring time to confirmed advice.
+
 - **Desktop + In-game** — Recognize co-op defeats when the game confirms the loss, everyone is down and no feathers remain. This also applies to existing recordings with the same evidence.
 - **In-game** — Look for reward and shop menus during loading. Give starting talents time to show their actual rarities before falling back to the fixed list.
 - **Desktop + In-game** — Keep provisional starter lists out of the timeline while confirming cards. Show equal talent choices in replay advice and include verified co-op corpse offers in Run History.

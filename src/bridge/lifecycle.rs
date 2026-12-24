@@ -181,13 +181,15 @@ pub(super) struct Ending {
     finale: crate::combat::AdventureFinish,
     sequence: bool,
     loss_sequence: bool,
+    wipe: crate::party::Wipe,
     party: bool,
 }
 impl Ending {
     pub fn observe(&mut self, row: &crate::coach::Row) {
         self.party |= crate::coach::party(row);
         self.observe_finish(row);
-        self.loss_sequence = crate::party::confirmed_defeat(row);
+        self.wipe.observe(row);
+        self.loss_sequence = false;
         let n = |key: &str| row.get(key).and_then(|v| v.as_u64());
         let Some(now) = n("play_ms").filter(|_| {
             !self.party
@@ -236,6 +238,9 @@ impl Ending {
     }
 
     pub fn defeat_source(&self) -> Option<&'static str> {
+        if self.party {
+            return self.wipe.source();
+        }
         if self.loss_sequence {
             Some("defeat_sequence")
         } else {
@@ -726,5 +731,42 @@ fn co_op_wipe_requires_the_game_signal_and_every_ally() {
         replay.observe(other.as_object().unwrap());
         assert_eq!(end.defeat_source(), None);
         assert!(!replay.recovered_defeat(ready.as_object().unwrap()));
+    }
+}
+
+#[test]
+fn co_op_exit_after_deaths_door_needs_continuous_full_party_evidence() {
+    use serde_json::json;
+    let mut row = json!({"hero_count":2,"game_session_size":2,"bridge_provider":"native","game_build":"verified",
+        "local_confirmed":true,"hp":0,"revives":0,"victory_sequence":0,"defeat_sequence":0,
+        "party_rows":[{},{"observed_health":true,"slot":1,"hp":0}]});
+    let ready = json!({"buddy_status":"ready"});
+    for (door, gap, expected) in [(1, 1001, true), (0, 1001, false), (1, 1500, false)] {
+        let mut end = Ending::default();
+        let mut replay = crate::combat::RecordedFinish::default();
+        for (ms, d) in [
+            (0, door),
+            (750, 0),
+            (750 + gap, 0),
+            (1750 + gap, 0),
+            (2750 + gap, 0),
+        ] {
+            assert_eq!(end.defeat_source(), None);
+            row["play_ms"] = ms.into();
+            row["deathdoor_hero_count"] = d.into();
+            end.observe(row.as_object().unwrap());
+            replay.observe(row.as_object().unwrap());
+        }
+        assert_eq!(end.defeat_source(), expected.then_some("party_exit"));
+        assert_eq!(
+            replay.recovered_defeat(ready.as_object().unwrap()),
+            expected
+        );
+        replay.gap();
+        assert!(!replay.recovered_defeat(ready.as_object().unwrap()));
+        row["hp"] = 1.into();
+        end.observe(row.as_object().unwrap());
+        assert_eq!(end.defeat_source(), None);
+        row["hp"] = 0.into();
     }
 }

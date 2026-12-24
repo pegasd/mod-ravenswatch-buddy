@@ -2258,6 +2258,30 @@ mod tests {
     }
 
     #[test]
+    fn local_party_transaction_survives_solo_build_reset() {
+        let base = json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,
+            "local_confirmed":true,"combat_run":1,"play_ms":100,"level":3,
+            "shop":0,"skill_menu":0,"item_menu":0,"hero_name":"Scarlet","hp":133,"chapter":0,
+            "damage":6388,"xp":29,"armor":0,"held_talents":"a","item_stacks":{}});
+        let mut open = base.clone();
+        open["selection_kind"] = json!("refugee");
+        open["selection_screen"] = json!("SelectionMenu");
+        open["selection_context"] = json!("Refugee_Scenario_Corpse_Reward_Rand_Armor_Vulnerable");
+        open["local_menu"] = json!(true);
+        let mut gain = base.clone();
+        gain["play_ms"] = json!(1850);
+        gain["armor"] = json!(10);
+        let run = timed(&[(0, open), (100, base), (1850, gain.clone()), (1950, gain)]);
+        assert_eq!(
+            run.marks
+                .iter()
+                .filter(|m| m.label == "Corpse · +10 Armor")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn corpse_offer_is_distinct_from_a_confirmed_outcome() {
         let open = json!({"hero_name":"Melusine","bridge_provider":"native","hero_count":1,"game_session_size":1,
             "selection_screen":"SelectionMenu","selection_kind":"refugee","selection_serial":2,

@@ -1,4 +1,4 @@
-// Reconstruct transactions only from confirmed solo observations.
+// Reconstruct transactions only from confirmed local observations.
 use crate::{coach::Row, items};
 
 #[derive(Debug, PartialEq)]
@@ -18,7 +18,9 @@ impl Transaction {
 #[derive(Default)]
 pub(crate) struct Interactions {
     shop: Option<Stock>,
+    party_shop: Option<(u64, u64, u64)>,
     camp: Option<Row>,
+    party_corpse: Option<Row>,
 }
 struct Stock {
     serial: u64,
@@ -106,13 +108,100 @@ impl Stock {
     }
 }
 impl Interactions {
+    // A party pause may hide the offer while the play clock is stopped.
+    // Only credit a matching local gain in an otherwise quiet interval.
+    fn corpse(&mut self, row: &Row) -> Option<String> {
+        let prior = self.party_corpse.take();
+        if !crate::party::confirmed_local(row)
+            || row.get("bridge_provider")? != "native"
+            || row.get("game_build")? != "verified"
+            || row.get("skill_menu")?.as_u64()? != 0
+            || row.get("item_menu")?.as_u64()? != 0
+            || row.get("selection_blocked").is_some_and(|v| v == true)
+        {
+            return None;
+        }
+        if row.contains_key("selection_screen") {
+            if crate::party::local_menu(row)
+                && row.get("selection_kind")? == "refugee"
+                && row.get("selection_screen")? == "SelectionMenu"
+                && super::corpse::Corpse::parse(row.get("selection_context")?.as_str()?).is_some()
+            {
+                self.party_corpse = Some(row.clone());
+            }
+            return None;
+        }
+        let before = prior?;
+        for key in [
+            "combat_run",
+            "chapter",
+            "hero_name",
+            "hero_count",
+            "damage",
+            "xp",
+            "hp",
+            "held_talents",
+            "item_stacks",
+        ] {
+            if before.get(key)? != row.get(key)? {
+                return None;
+            }
+        }
+        let elapsed = row
+            .get("play_ms")?
+            .as_u64()?
+            .checked_sub(before.get("play_ms")?.as_u64()?)?;
+        let offer = super::corpse::Corpse::parse(before.get("selection_context")?.as_str()?)?;
+        if elapsed > 2000 {
+            return None;
+        }
+        if let Some(effect) = offer.outcome(&before, row) {
+            // A temporary combat buff can also raise armor.
+            return match offer.reward {
+                "Armor" => (row.get("armor")?.as_f64()? - before.get("armor")?.as_f64()? == 10.)
+                    .then_some(effect),
+                "Star of Fate" | "Vitality" if elapsed <= 500 => Some(effect),
+                _ => None,
+            };
+        }
+        self.party_corpse = Some(before);
+        None
+    }
+
     pub(crate) fn observe(&mut self, row: &Row) -> Option<Transaction> {
+        if crate::coach::party(row) {
+            self.camp = None;
+            let old = self.shop.take();
+            let previous = self.party_shop.take();
+            if row.get("shop") == Some(&0.into()) {
+                return self.corpse(row).map(Transaction::Other);
+            }
+            self.party_corpse = None;
+            if !crate::party::local_menu(row) || row.get("shop") != Some(&1.into()) {
+                return None;
+            }
+            let key = (
+                row.get("combat_run")?.as_u64()?,
+                row.get("hero_count")?.as_u64()?,
+                row.get("play_ms")?.as_u64()?,
+            );
+            self.shop = Stock::read(row);
+            self.party_shop = Some(key);
+            let (run, count, time) = previous?;
+            if run != key.0 || count != key.1 || key.2.checked_sub(time)? > 1250 {
+                return None;
+            }
+            return old?.purchase(self.shop.as_ref()?, row);
+        }
+        self.party_corpse = None;
+        if self.party_shop.take().is_some() {
+            self.shop = None;
+        }
         if row
             .get("bridge_provider")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             != "native"
-            || crate::coach::party(row)
             || row.get("hero_count").and_then(|v| v.as_u64()) != Some(1)
             || row.get("game_session_size").and_then(|v| v.as_u64()) != Some(1)
             || row.contains_key("hero_binding_lost")
@@ -379,4 +468,75 @@ fn melusine_victor_trade_needs_both_sides_of_the_exchange() {
     );
     after["crit_chance"] = 0.04.into();
     assert_eq!(event(&after), None);
+}
+
+#[test]
+fn party_upgrade_requires_two_verified_local_shop_frames() {
+    use serde_json::json;
+    let before = json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,
+        "local_confirmed":true,"local_menu":true,"combat_run":1,"play_ms":232715,
+        "shop":1,"selection_screen":"SandmanMenu","selection_kind":"shop",
+        "selection_serial":4,"shop_slots_status":"sampled","shop_slots_matched":6,
+        "hero_name":"Scarlet","hp":133,"chapter":0,"shards":74,"reduce_sandman_dream_shard_prices":1,
+        "talent_tiers":"Skill Controller Defensive Human Quest=0",
+        "shop_slots":"Power_Up_Sandman_Minor_Shield=0|Power_Up_Sandman_Minor_Strength=0|Power_Up_Sandman_Medium_Duplicate_Common_Object=0|Power_Up_Sandman_Medium_Upgrade_2_Talent=0|Power_Up_Sandman_Major_Upgrade_Talent_To_Legendary=0|Temp_Dmg_Per_Health_Globe=0"});
+    let mut after = before.clone();
+    after["talent_tiers"] = json!("Skill Controller Defensive Human Quest=1");
+    after["shards"] = json!(4);
+    for (field, value, ok) in [
+        ("play_ms", json!(232965), true),
+        ("local_menu", json!(false), false),
+        ("combat_run", json!(2), false),
+        ("play_ms", json!(235000), false),
+        ("selection_serial", json!(5), false),
+    ] {
+        let mut history = Interactions::default();
+        assert_eq!(history.observe(before.as_object().unwrap()), None);
+        let mut sample = after.clone();
+        sample[field] = value;
+        let result = history.observe(sample.as_object().unwrap());
+        assert_eq!(result.is_some_and(|t| t.label().contains("70 shards")), ok);
+        assert_eq!(history.observe(sample.as_object().unwrap()), None);
+    }
+}
+
+#[test]
+fn party_corpse_uses_game_clock_and_ignores_temporary_armor() {
+    use serde_json::json;
+    let before = json!({"bridge_provider":"native","game_build":"verified","hero_count":2,"game_session_size":2,
+        "local_confirmed":true,"local_menu":true,"combat_run":1,"play_ms":271173,
+        "shop":0,"skill_menu":0,"item_menu":0,"selection_screen":"SelectionMenu","selection_kind":"refugee",
+        "selection_context":"Refugee_Scenario_Corpse_Reward_Rand_Armor_Vulnerable",
+        "hero_name":"Scarlet","hp":133,"chapter":0,"damage":6388,"xp":29,"armor":0,"held_talents":"a","item_stacks":{}});
+    for (field, val, ok) in [
+        ("armor", json!(10), true),
+        ("armor", json!(50), false),
+        ("damage", json!(6530), false),
+        ("play_ms", json!(274000), false),
+        ("local_confirmed", json!(false), false),
+    ] {
+        let mut history = Interactions::default();
+        let mut row = before.as_object().unwrap().clone();
+        assert_eq!(history.observe(&row), None);
+        for k in [
+            "selection_screen",
+            "selection_kind",
+            "local_menu",
+            "selection_context",
+        ] {
+            row.remove(k);
+        }
+        row.insert("paused".into(), json!(1));
+        row.insert("play_ms".into(), json!(271390));
+        assert_eq!(history.observe(&row), None);
+        row.insert("paused".into(), json!(0));
+        row.insert("play_ms".into(), json!(272923));
+        row.insert("armor".into(), json!(10));
+        row.insert(field.into(), val);
+        assert_eq!(
+            history.observe(&row).as_ref().map(Transaction::label),
+            ok.then_some("Corpse · +10 Armor")
+        );
+        assert_eq!(history.observe(&row), None);
+    }
 }

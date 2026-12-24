@@ -80,14 +80,11 @@ pub(crate) fn confirmed_local(row: &Row) -> bool {
     })
 }
 
-// A downed player can still be rescued. Require the game's loss sequence
-// and a complete current party before treating an exit as a wipe.
-pub(crate) fn confirmed_defeat(row: &Row) -> bool {
+fn all_down(row: &Row) -> bool {
     let zero = |hp: Option<&Value>| hp.and_then(Value::as_f64) == Some(0.);
     confirmed_local(row)
         && row.get("bridge_provider").and_then(Value::as_str) == Some("native")
         && row.get("game_build").and_then(Value::as_str) == Some("verified")
-        && n(row, "defeat_sequence") == Some(1)
         && n(row, "victory_sequence") == Some(0)
         && n(row, "revives") == Some(0)
         && zero(row.get("hp"))
@@ -101,6 +98,58 @@ pub(crate) fn confirmed_defeat(row: &Row) -> bool {
                         && zero(p.get("hp"))
                 })
             })
+}
+
+// The exit may land between polls of the short defeat sequence.
+#[derive(Default)]
+pub(crate) struct Wipe {
+    sequence: bool,
+    window: Option<(u64, u64, usize)>,
+    resolved: bool,
+}
+
+impl Wipe {
+    pub(crate) fn observe(&mut self, row: &Row) {
+        if !all_down(row) {
+            *self = Self::default();
+            return;
+        }
+        self.sequence = n(row, "defeat_sequence") == Some(1);
+        let Some(now) = row.get("play_ms").and_then(Value::as_u64) else {
+            self.window = None;
+            return;
+        };
+        let count = n(row, "hero_count").unwrap_or_default();
+        let doors = n(row, "deathdoor_hero_count");
+        if n(row, "defeat_sequence") != Some(0) || !matches!(doors, Some(d) if d <= count) {
+            self.window = None;
+            return;
+        }
+        let prior = self
+            .window
+            .filter(|&(_, last, size)| size == count && now >= last && now - last <= 1250);
+        if doors == Some(0) {
+            // Require an observed Death's Door transition before starting the timer.
+            self.window =
+                prior.map(|(start, _, _)| (if self.resolved { start } else { now }, now, count));
+            self.resolved = true;
+        } else {
+            self.window = Some((now, now, count));
+            self.resolved = false;
+        }
+    }
+
+    pub(crate) fn source(&self) -> Option<&'static str> {
+        if self.sequence {
+            Some("defeat_sequence")
+        } else {
+            (self.resolved
+                && self
+                    .window
+                    .is_some_and(|(start, last, _)| last - start >= 3000))
+            .then_some("party_exit")
+        }
+    }
 }
 
 // Only the native reader marks a confirmed menu. Legacy room events are shared.
