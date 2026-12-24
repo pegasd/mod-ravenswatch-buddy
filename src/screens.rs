@@ -58,7 +58,9 @@ fn paid_trade(row: &Row, name: &str) -> Option<String> {
 
 pub(crate) fn context(row: &Row) -> Option<&str> {
     // Room events may belong to a different player. Use the confirmed local interaction.
-    if !crate::coach::party(row)
+    if (!crate::coach::party(row)
+        || (crate::party::local_menu(row)
+            && row.get("selection_kind").and_then(Value::as_str) == Some("refugee")))
         && let Some(s) = row.get("selection_context").and_then(Value::as_str)
     {
         return Some(s);
@@ -188,7 +190,7 @@ pub fn classify(row: &Row) -> Screen {
         "Weigh the reward against lost items or abilities"
     };
     if let Some(offer) = crate::history::corpse::Corpse::parse(source)
-        && !crate::coach::party(row)
+        && (!crate::coach::party(row) || crate::party::local_menu(row))
         && text("selection_kind") == Some("refugee")
         && text("selection_context") == Some(source)
     {

@@ -98,6 +98,23 @@ fn desktop(g: &impl Image, scene: u64) -> Option<u64> {
     .then_some(root)
 }
 
+// Co-op keeps ticking during conversations. Check the foreground selection
+// layer before starting any search for a dialogue controller.
+fn selection_frame(g: &impl Image, scene: u64) -> Option<u64> {
+    let main = g.ptr(scene + 0x240)? + 0x28;
+    if !(6..=32).contains(&g.word(main + 0x348)?) {
+        return None;
+    }
+    let layer = g.ptr(g.ptr(main + 0x340)? + 5 * 8)?;
+    let frame = g.ptr(layer + 0x2b0)?;
+    (g.typed(frame, 0xf54958)
+        && g.word(frame + 0x288)? == 10
+        && g.label(frame + 0x280)? == "Main_Frame"
+        && g.ptr(frame + 0x298)? == layer
+        && g.label(layer + 0x280)? == "InGame menus")
+        .then_some(frame)
+}
+
 fn client_ui(
     g: &impl Image,
     menu: u64,
@@ -428,12 +445,21 @@ impl Menus {
             return None;
         }
         let window = match self.scene {
-            Some(scene) => Some(client_ui(g, m, entity, scene, &components)?),
+            Some(scene) => {
+                let frame = client_ui(g, m, entity, scene, &components)?;
+                if kind == Kind::Dialogue && selection_frame(g, scene)? != frame {
+                    return None;
+                }
+                Some(frame)
+            }
             None => None,
         };
         let result = match kind {
             Kind::Shop => shop(g, m),
             Kind::Talent => talents(g, m, hero, row),
+            Kind::Item if self.scene.is_some() && g.ptr(m + 0x158) == Some(g.base() + 0x2f11b0) => {
+                refugee(g, m)
+            }
             Kind::Item => chest(g, m),
             Kind::Dialogue => refugee(g, m),
         }?;
@@ -513,7 +539,17 @@ impl Menus {
     pub(super) fn observe(&mut self, g: &impl Image, hero: u64, row: &mut Row) {
         let mut active = Kind::active(row);
         let mut scene = None;
-        if active.is_some_and(|kind| kind != Kind::Talent) && crate::coach::party(row) {
+        if active.is_none()
+            && crate::party::confirmed_local(row)
+            && ["skill_menu", "item_menu", "shop", "paused"]
+                .iter()
+                .all(|&k| row.get(k).and_then(|v| v.as_u64()) == Some(0))
+            && let Some(current) = client_scene(g, hero)
+            && selection_frame(g, current).is_some()
+        {
+            scene = Some(current);
+            active = Some(Kind::Dialogue);
+        } else if active.is_some_and(|kind| kind != Kind::Talent) && crate::coach::party(row) {
             scene = client_scene(g, hero);
             if scene.is_none() {
                 active = None;
@@ -587,14 +623,17 @@ impl Menus {
             self.pending = Some((sample, stars, menu));
             return;
         }
-        if kind == Kind::Dialogue {
+        let dialogue = kind == Kind::Dialogue
+            || sample.contains_key("selection_context")
+            || sample.contains_key("unrecognized_scenario");
+        if dialogue {
             if sample.contains_key("unrecognized_scenario") {
                 row.extend(sample);
                 return;
             }
             publish_menu(row);
-        }
-        if matches!(kind, Kind::Talent | Kind::Item) {
+            row.insert("selection_kind".into(), "refugee".into());
+        } else if matches!(kind, Kind::Talent | Kind::Item) {
             let context = (
                 self.located.or(self.last_ui),
                 row.get("talent_count").and_then(|v| v.as_u64()),

@@ -1130,3 +1130,52 @@ fn coop_requires_a_current_client_window_and_two_matching_hands() {
         }
     }
 }
+
+#[test]
+fn coop_dialogue_needs_the_local_window_even_without_a_pause() {
+    let mut g = Fixture::new();
+    add_refugee(&mut g);
+    bind_client(&mut g);
+    let mut menus = menus::Menus::default();
+    let mut read = |g: &Fixture, flag| party_menu(g, &mut menus, 2, [0, flag, 0]);
+    for _ in 0..2 {
+        let row = read(&g, 0);
+        assert!(!row.contains_key("recording_dialogue_probe"));
+        assert!(!row.contains_key("selection_context"));
+    }
+    g.q(0x4e028 + 0x348, 14);
+    g.q(0x4e028 + 0x340, 0x48000);
+    g.q(0x48000 + 5 * 8, 0x4e800);
+    g.q(0x4ea80, 0x48200);
+    g.put(0x48200, b"InGame menus\0");
+    g.q(0x4d280, 0x48400);
+    g.put(0x48400, b"Main_Frame\0");
+    g.q(0x4d288, 10);
+    for flag in [0, 1] {
+        assert!(!read(&g, flag).contains_key("selection_context"));
+        let row = read(&g, flag);
+        assert!(crate::party::local_menu(&row));
+        assert_eq!(
+            crate::screens::context(&row),
+            Some("Refugee_Scenario_Old_Man_4")
+        );
+        let (_, detail) = crate::hud::advice(&crate::Snapshot::Fresh(row)).unwrap();
+        assert!(detail.contains("Duplicate"));
+    }
+    g.put(
+        0x25000,
+        b"Refugee_Scenario_Corpse_Reward_Rand_Reroll_Lose_Health.entity.ot\0",
+    );
+    read(&g, 0);
+    let mut row = read(&g, 0);
+    assert_eq!(
+        crate::hud::advice(&crate::Snapshot::Fresh(row.clone()))
+            .unwrap()
+            .0,
+        "Corpse · Star of Fate"
+    );
+    row.remove("local_menu");
+    assert_eq!(crate::screens::context(&row), None);
+    g.q(0x4eab0, 0);
+    assert!(!read(&g, 0).contains_key("selection_context"));
+}
