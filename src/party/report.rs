@@ -23,6 +23,31 @@ pub(crate) fn status(row: &Row) -> Option<String> {
         Some(false) => "limited",
         None => "unknown",
     };
+    if let Some(rows) = row.get("party_rows").and_then(Value::as_array)
+        && super::compatible(row, rows.len())
+        && Some(rows.len()) == size(row)
+        && rows
+            .iter()
+            .skip(1)
+            .all(|p| p.get("observed_health") == Some(&Value::Bool(true)))
+    {
+        let names = rows
+            .iter()
+            .skip(1)
+            .filter_map(|p| {
+                p.get("hero_name")?
+                    .as_str()
+                    .filter(|n| crate::heroes::known(n))
+            })
+            .collect::<Vec<_>>();
+        if names.len() + 1 == rows.len() {
+            return Some(format!(
+                "{} · {count} · observed {} · ally meter {meter}",
+                role(row),
+                names.join(", ")
+            ));
+        }
+    }
     let observed = (1..=3)
         .filter(|i| row.contains_key(&format!("party_{i}_label")))
         .count();

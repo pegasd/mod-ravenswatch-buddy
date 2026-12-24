@@ -1940,6 +1940,28 @@ mod tests {
     }
 
     #[test]
+    fn native_health_is_selectable_without_borrowing_local_damage() {
+        let sample = |hp, epoch| {
+            json!({"hero_name":"Aladdin","game_session_size":2,"hero_count":2,
+            "damage":5878,"dealt_attack":5878,"local_confirmed":true,"ally_meter":false,
+            "party_rows":[{},{"hero_name":"Beowulf","slot":1,"epoch":epoch,"hp":hp,"max_hp":337,
+                "peer_partial":true,"observed_health":true}]})
+        };
+        let first = sample(292, 1);
+        let report = crate::party::report::status(first.as_object().unwrap()).unwrap();
+        assert!(report.contains("observed Beowulf"));
+        let run = timed(&[(0, first), (500, sample(154, 1)), (1000, sample(80, 2))]);
+        let key = run.at(0).member(1).unwrap();
+        let mid = run.at(500);
+        assert_eq!(mid.selected(Some(&key)), 1);
+        assert_eq!(hero(&mid.party[1]), "Beowulf");
+        assert_eq!(mid.party[1]["hp"], 154);
+        assert!(!mid.party[1].contains_key("damage"));
+        assert_eq!(mid.party[0]["damage"], 5878);
+        assert_eq!(run.at(1000).selected(Some(&key)), 0);
+    }
+
+    #[test]
     fn only_confirmed_ally_stacks_enter_the_timeline() {
         let sample = |n, status: &str| {
             json!({"hero_name":"Juliet","party_rows":[{},{
