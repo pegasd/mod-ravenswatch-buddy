@@ -28,10 +28,7 @@ pub(super) fn late(
         || n("skill_menu") != Some(1)
         || n("item_menu") == Some(1)
         || n("shop") == Some(1)
-        || crate::coach::party(row)
-        || ["game_session_size", "hero_count"]
-            .iter()
-            .any(|k| n(k).is_some_and(|v| v != 1))
+        || !crate::party::personal_menu(row)
         || row.contains_key("transformed_hero")
         || row.contains_key("hero_binding_lost")
         || row.get("selection_blocked").is_some_and(|v| v == true)
@@ -121,6 +118,18 @@ mod tests {
 
     fn action(v: &Value) -> Option<Advice> {
         coach::recommend(v.as_object()?).filter(|a| a.kind == AdviceKind::Reroll)
+    }
+
+    #[test]
+    fn multiplayer_rerolls_require_a_verified_local_hand() {
+        let mut row = juliet();
+        row.as_object_mut().unwrap().extend(json!({"hero_count":2,"game_session_size":2,
+            "bridge_provider":"native","game_build":"verified","selection_kind":"talent","local_confirmed":true}).as_object().unwrap().clone());
+        assert!(action(&row).is_none());
+        row["local_menu"] = json!(true);
+        assert!(action(&row).is_some());
+        row["game_session_size"] = json!(3);
+        assert!(action(&row).is_none());
     }
 
     #[test]

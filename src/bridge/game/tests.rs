@@ -473,7 +473,35 @@ fn native_sandman_uses_only_bound_viewers_and_agreeing_sold_flags() {
     let mut priced = row.clone();
     priced.extend(json!({"shards":568,"inventory_status":"reconciled","item_stacks":{"Reduce_All_DS_Price":2},"hero_name":"Pied Piper","hp":90,"max_hp":100,"chapter":1,"dream_shard_costs_modifier":1,"reduce_all_dream_shard_prices":0.81,"reduce_sandman_dream_shard_prices":1}).as_object().unwrap().clone());
     assert!(crate::items::sandman(&priced).is_some());
+    bind_client(&mut g);
+    let mut team = menus::Menus::default();
+    let mut coop = |g: &Fixture| party_menu(g, &mut team, 2, [0, 0, 1]);
+    assert!(!coop(&g).contains_key("shop_slots"));
+    let mut local = coop(&g);
+    assert_eq!(local["shop_slots"], slots);
+    for k in [
+        "shards",
+        "chapter",
+        "item_stacks",
+        "dream_shard_costs_modifier",
+        "reduce_all_dream_shard_prices",
+        "reduce_sandman_dream_shard_prices",
+    ] {
+        local.insert(k.into(), priced[k].clone());
+    }
+    assert!(crate::items::sandman(&local).is_some());
+    for k in [
+        "local_menu",
+        "local_confirmed",
+        "game_build",
+        "bridge_provider",
+    ] {
+        let mut stale = local.clone();
+        stale.remove(k);
+        assert!(crate::items::sandman(&stale).is_none());
+    }
     g.put(MENU + 0x170, &[1]);
+    assert!(!coop(&g).contains_key("shop_slots"));
     assert!(!shop(&g).contains_key("shop_slots"));
     g.put(0x235e1, &[1]);
     assert!(!shop(&g).contains_key("shop_slots"));

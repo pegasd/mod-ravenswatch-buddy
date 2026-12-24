@@ -89,6 +89,16 @@ pub(crate) fn local_menu(row: &Row) -> bool {
         && row.get("selection_blocked") != Some(&Value::Bool(true))
 }
 
+pub(crate) fn personal_menu(row: &Row) -> bool {
+    if crate::coach::party(row) {
+        local_menu(row)
+    } else {
+        ["hero_count", "game_session_size"]
+            .iter()
+            .all(|k| !row.contains_key(*k) || n(row, k) == Some(1))
+    }
+}
+
 // These are lobby picks. They do not prove which controller dealt a hit.
 pub(crate) fn picks(row: &Row) -> Option<Vec<&str>> {
     let count = size(row)?;

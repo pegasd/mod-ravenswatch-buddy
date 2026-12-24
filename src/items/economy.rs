@@ -9,11 +9,9 @@ pub(crate) fn balance(row: &Row) -> Option<u32> {
         || row.get("hero_name")?.as_str()?.is_empty()
         || crate::heroes::identify(row).is_none()
         || row.get("hp")?.as_f64()? <= 0.
-        || crate::coach::party(row)
+        || !crate::party::personal_menu(row)
         || row.contains_key("transformed_hero")
-        || ["hero_count", "game_session_size"]
-            .iter()
-            .any(|k| row.get(*k).is_some_and(|v| v.as_u64() != Some(1)))
+        || row.contains_key("hero_binding_lost")
     {
         return None;
     }
