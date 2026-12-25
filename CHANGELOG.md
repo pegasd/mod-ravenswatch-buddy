@@ -13,6 +13,10 @@
 
 ### Fixed
 
+- **Desktop** — Name co-op heroes entering Death’s Door or returning to positive health when the roster and health change agree. Keep feather use separate from revivals and ignore expired timers without recovery.
+- **In-game** — Recheck local co-op windows while reward cards and dialogues load, including Grimoire choices.
+- **CLI** — Use the singular for the last shared feather in party reports.
+
 - **Desktop + In-game** — Recognize co-op defeats when the whole party stays down after Death’s Door and the game exits between samples of the loss signal.
 - **In-game** — Check for local co-op dialogue changes between polls and keep searching quickly while the selection window is visible.
 - **Desktop + CLI** — Recover verified local Sandman purchases, talent upgrades and supported corpse gains in co-op, including after a pause.

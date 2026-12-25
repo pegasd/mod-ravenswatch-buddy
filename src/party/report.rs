@@ -106,6 +106,11 @@ pub(crate) fn run(input: impl BufRead, mut out: impl Write) -> Result<()> {
             ("revives", "feathers"),
         ] {
             if let Some(value) = n(&row, k) {
+                let label = if k == "revives" && value == 1 {
+                    "feather"
+                } else {
+                    label
+                };
                 line.push_str(&format!(" · {value} {label}"));
             }
         }
@@ -136,7 +141,7 @@ mod tests {
         for (ms, down) in [(0, 0), (500, 0), (1000, 1)] {
             let data = json!({"is_session_host":0,"hero_count":2,"chapter":0,"party_1_label":"sensitive",
                 "recorder_name":"sensitive","lobby_ally_1_name":"sensitive",
-                "roster_status":"sensitive","lobby_allies":"sensitive","deathdoor_hero_count":down});
+                "revives":1,"roster_status":"sensitive","lobby_allies":"sensitive","deathdoor_hero_count":down});
             let event =
                 json!({"version":1,"elapsed_ms":ms,"snapshot":{"status":"fresh","data":data}});
             log.push_str(&format!("{event}\n"));
@@ -145,6 +150,7 @@ mod tests {
         run(log.as_bytes(), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         assert_eq!(text.matches("guest").count(), 2);
+        assert_eq!(text.matches("1 feather\n").count(), 2);
         assert!(text.contains("1 down") && !text.contains("sensitive"));
     }
 }
