@@ -397,7 +397,13 @@ fn native_grimoire_reaches_hud_while_paused() {
     assert!(format!("{title} {detail}").contains("Chapter"));
     bind_client(&mut g);
     let mut menus = menus::Menus::default();
-    party_menu(&g, &mut menus, 2, [0, 1, 0]);
+    g.q(0x21238, 0);
+    assert!(!party_menu(&g, &mut menus, 2, [0, 1, 0]).contains_key("stock_probe"));
+    g.q(0x21238, 3);
+    assert_eq!(
+        party_menu(&g, &mut menus, 2, [0, 1, 0])["menu_wait"],
+        "confirming"
+    );
     let row = party_menu(&g, &mut menus, 2, [0, 1, 0]);
     assert!(crate::hud::advice(&crate::Snapshot::Fresh(row)).is_some());
 }
