@@ -273,7 +273,8 @@ impl Run {
                 && !multiplayer
                 && num(r, "game_session_size").is_none_or(|n| n == 1);
             let partner = || party::standing_partner(last?, &frame);
-            if down && let Some(name) = partner() {
+            let transition = last.and_then(|f| party::health_transition(f, &frame));
+            if down && let Some(name) = transition.or_else(partner) {
                 changes.push((Kind::Loss, format!("{name} entered Death’s Door")));
             } else if down {
                 changes.push((
@@ -296,11 +297,11 @@ impl Run {
             }
             let token = increased("token_revives");
             let altar = increased("altar_revives");
-            if increased("hero_revives")
-                && !token
+            if !token
                 && !altar
                 && !down
-                && let Some(name) = partner()
+                && let Some(name) =
+                    transition.or_else(|| increased("hero_revives").then(partner).flatten())
             {
                 changes.push((Kind::Loss, format!("{name} revived")));
             } else if increased("hero_revives") && !token && !altar {
@@ -1936,6 +1937,46 @@ mod tests {
             [0, 300, 400]
         );
         assert!(run.at(100).offers.is_empty());
+    }
+
+    #[test]
+    fn native_duo_revival_requires_health_and_keeps_feathers_separate() {
+        let sample = |hp, ally, doors, feathers| {
+            json!({
+            "hero_name":"Scarlet","combat_run":1,"hero_count":2,"game_session_size":2,
+            "bridge_provider":"native","game_build":"verified","local_confirmed":true,
+            "deathdoor_hero_count":doors,"revives":feathers,"hp":hp,"max_hp":200,
+            "party_rows":[{},{"hero_name":"Beowulf","slot":1,"epoch":1,"hp":ally,
+            "max_hp":150,"observed_health":true,"peer_partial":true}]})
+        };
+        let run = timed(&[
+            (0, sample(50, 90, 0, 2)),
+            (250, sample(50, 0, 1, 2)),
+            (500, sample(50, 80, 0, 2)),
+            (750, sample(50, 0, 1, 2)),
+            (1000, sample(0, 0, 2, 2)),
+            (1250, sample(0, 0, 2, 1)),
+            (1500, sample(110, 0, 1, 1)),
+            (1750, sample(110, 0, 0, 1)),
+            (2000, sample(110, 50, 0, 1)),
+            (4500, sample(110, 0, 1, 1)),
+        ]);
+        assert_eq!(
+            run.marks
+                .iter()
+                .filter(|m| m.kind == Kind::Loss)
+                .map(|m| m.label.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Beowulf entered Death’s Door",
+                "Beowulf revived",
+                "Beowulf entered Death’s Door",
+                "Scarlet entered Death’s Door",
+                "Shared feathers · 1",
+                "Scarlet revived",
+                "Party member entered Death’s Door"
+            ]
+        );
     }
 
     #[test]

@@ -286,3 +286,54 @@ pub(super) fn standing_partner<'a>(prev: &Frame, current: &'a Frame) -> Option<&
         ))
     .then_some(partner)
 }
+
+// Death's Door can expire without a revival. Only name a single corresponding
+// health transition. A shared feather debit says nothing about who stood up.
+pub(super) fn health_transition<'a>(prev: &Frame, current: &'a Frame) -> Option<&'a str> {
+    let a = &prev.party[0];
+    let b = &current.party[0];
+    let before = crate::party::down(a)?;
+    let after = crate::party::down(b)?;
+    let size = current.party.len();
+    if before.abs_diff(after) != 1
+        || prev.gap
+        || current.gap
+        || current.ms.checked_sub(prev.ms)? > 1500
+        || prev.party.len() != size
+        || num(a, "chapter")? != num(b, "chapter")?
+        || num(a, "combat_run")? != num(b, "combat_run")?
+        || [a, b].iter().any(|r| {
+            !crate::party::confirmed_local(r)
+                || num(r, "hero_count") != Some(size as u64)
+                || text(r, "bridge_provider") != "native"
+                || text(r, "game_build") != "verified"
+        })
+    {
+        return None;
+    }
+    let mut changed = None;
+    for (i, (old, new)) in prev.party.iter().zip(current.party.iter()).enumerate() {
+        if hero(old) != hero(new) || hero(new) == "Unknown hero" {
+            return None;
+        }
+        if i > 0
+            && (num(old, "epoch")? != num(new, "epoch")?
+                || [old, new].iter().any(|r| {
+                    num(r, "slot") != Some(i as u64)
+                        || r.get("observed_health") != Some(&Value::Bool(true))
+                }))
+        {
+            return None;
+        }
+        let hp = |r: &Row| r.get("hp")?.as_f64().filter(|v| *v >= 0.);
+        let was_up = hp(old)? > 0.;
+        let up = hp(new)? > 0.;
+        if up != was_up {
+            if changed.is_some() || up != (after < before) {
+                return None;
+            }
+            changed = Some(hero(new));
+        }
+    }
+    changed.filter(|name| current.party.iter().filter(|r| hero(r) == *name).count() == 1)
+}

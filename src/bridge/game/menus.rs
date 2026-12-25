@@ -27,7 +27,7 @@ impl Kind {
         {
             return Some(Self::Talent);
         }
-        if !crate::party::confirmed_local(row)
+        if !crate::party::menu_owner(row)
             && (n("hero_count") != Some(1)
                 || n("game_session_size") != Some(1)
                 || crate::coach::party(row))
@@ -407,6 +407,7 @@ pub(super) struct Menus {
     serial: u64,
     ranges: Vec<Region>,
     located: Option<u64>,
+    loading: Option<(u64, u8)>,
     pending: Option<(Row, Option<u64>, Option<u64>)>,
     roll: Roll,
     cooldown: u8,
@@ -478,6 +479,17 @@ impl Menus {
     }
 
     fn sample(&self, g: &impl Image, m: u64, hero: u64, row: &Row) -> Option<Row> {
+        self.probe(g, m, hero, row, &mut None)
+    }
+
+    fn probe(
+        &self,
+        g: &impl Image,
+        m: u64,
+        hero: u64,
+        row: &Row,
+        loading: &mut Option<(u64, u8)>,
+    ) -> Option<Row> {
         let kind = self.kind?;
         let entity = g.ptr(m + 8)?;
         let components = members(g, entity)?;
@@ -494,6 +506,11 @@ impl Menus {
             }
             None => None,
         };
+        // The local window can exist before its cards. Retry its address
+        // during the next few polls, never bypassing full ownership checks.
+        if window.is_some() {
+            *loading = Some((m, 8));
+        }
         let result = match kind {
             Kind::Shop => shop(g, m),
             Kind::Talent => talents(g, m, hero, row),
@@ -513,6 +530,15 @@ impl Menus {
         g.typed(m, kind.class()).then_some(result)
     }
 
+    fn found(&mut self, menu: u64) {
+        self.loading = None;
+        self.located = Some(menu);
+        self.remember(menu);
+        self.cooldown = 3;
+        self.ranges.clear();
+        self.exhausted = false;
+    }
+
     fn find(&mut self, g: &impl Image, hero: u64, row: &Row) -> Option<Row> {
         if self.kind == Some(Kind::Talent) {
             let menu = g.ptr(hero + 0x1008)?;
@@ -527,6 +553,15 @@ impl Menus {
                 return data;
             }
             self.located = None;
+        }
+        if let Some((m, remaining)) = self.loading.take() {
+            if let Some(data) = self.sample(g, m, hero, row) {
+                self.found(m);
+                return Some(data);
+            }
+            if remaining > 1 {
+                self.loading = Some((m, remaining - 1));
+            }
         }
         if self.exhausted {
             return None;
@@ -562,13 +597,14 @@ impl Menus {
             }
             for off in find.find_iter(&self.block[..n]) {
                 let m = start + off as u64;
-                if super::valid(m)
-                    && let Some(data) = self.sample(g, m, hero, row)
-                {
-                    self.located = Some(m);
-                    self.remember(m);
-                    self.cooldown = 3;
-                    self.ranges.clear();
+                if !super::valid(m) {
+                    continue;
+                }
+                let mut loading = self.loading;
+                let data = self.probe(g, m, hero, row, &mut loading);
+                self.loading = loading;
+                if let Some(data) = data {
+                    self.found(m);
                     return Some(data);
                 }
             }
@@ -588,7 +624,7 @@ impl Menus {
         let mut foreground = None;
         self.watch = None;
         if active.is_none()
-            && crate::party::confirmed_local(row)
+            && crate::party::menu_owner(row)
             && ["skill_menu", "item_menu", "shop", "paused"]
                 .iter()
                 .all(|&k| row.get(k).and_then(|v| v.as_u64()) == Some(0))
@@ -655,7 +691,10 @@ impl Menus {
                 row.insert("menu_wait".into(), reason.into());
             }
             // Pausing alone is ambiguous. Request a brief faster scan without publishing a choice.
-            if kind == Kind::Dialogue && !self.exhausted && self.located.is_none() {
+            if kind == Kind::Dialogue
+                && (!self.exhausted || self.loading.is_some())
+                && self.located.is_none()
+            {
                 let probe = if self.foreground.is_some() {
                     "foreground"
                 } else {
@@ -714,7 +753,7 @@ impl Menus {
                 return;
             }
         }
-        if crate::party::confirmed_local(row) {
+        if crate::party::menu_owner(row) {
             row.insert("local_menu".into(), true.into());
         }
         if let Some(start) = self.discovery.take() {

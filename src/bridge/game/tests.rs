@@ -397,7 +397,13 @@ fn native_grimoire_reaches_hud_while_paused() {
     assert!(format!("{title} {detail}").contains("Chapter"));
     bind_client(&mut g);
     let mut menus = menus::Menus::default();
-    party_menu(&g, &mut menus, 2, [0, 1, 0]);
+    g.q(0x21238, 0);
+    assert!(!party_menu(&g, &mut menus, 2, [0, 1, 0]).contains_key("stock_probe"));
+    g.q(0x21238, 3);
+    assert_eq!(
+        party_menu(&g, &mut menus, 2, [0, 1, 0])["menu_wait"],
+        "confirming"
+    );
     let row = party_menu(&g, &mut menus, 2, [0, 1, 0]);
     assert!(crate::hud::advice(&crate::Snapshot::Fresh(row)).is_some());
 }
@@ -1031,6 +1037,10 @@ fn separate_ally_scores_must_be_distinct_positive_and_consistent() {
     let mut frame = |g: &Fixture| {
         let mut row = json!({"game_session_size":2,"hero_count":2,"damage":30});
         tracker.observe(g, LOCAL, row.as_object_mut().unwrap());
+        assert_eq!(
+            row["ally_meter"],
+            row["party_rows"][1].get("damage").is_some()
+        );
         row["party_rows"][1].clone()
     };
     frame(&g);
@@ -1230,4 +1240,56 @@ fn coop_visible_rewards_include_single_consumables_and_three_card_chests() {
             }
         }
     }
+}
+
+#[test]
+fn departed_peer_invalidates_health_but_preserves_the_local_reward_window() {
+    let mut g = reward_menu(2);
+    g.q(0x22000, 0x23000);
+    g.q(0x22008, 0x24000);
+    g.offer_item(0x23000, "Reduce_All_DS_Price");
+    g.offer_item(0x24000, "Dash_Gain_Charge");
+    bind_client(&mut g);
+    let mut tracker = allies::Tracker::default();
+    let mut menus = menus::Menus::default();
+    let mut sample = |g: &Fixture, heroes| {
+        let mut row = json!({"game_session_size":2,"hero_count":heroes,"game_build":"verified",
+            "bridge_provider":"native","hero_name":"Scarlet","item_menu":1,"skill_menu":0,"shop":0,
+            "paused":0,"hp":70,"max_hp":133,"level":3,"rerolls":2,"deathdoor_hero_count":1});
+        let r = row.as_object_mut().unwrap();
+        tracker.observe(g, LOCAL, r);
+        menus.observe(g, LOCAL, r);
+        r.clone()
+    };
+    assert!(!crate::party::menu_owner(&sample(&g, 1)));
+    assert!(crate::party::confirmed_local(&sample(&g, 2)));
+    let row = sample(&g, 1);
+    assert!(crate::party::local_menu(&row));
+    assert!(!crate::party::confirmed_local(&row));
+    assert_eq!(crate::party::down(&row), None);
+    assert!(crate::hud::advice(&crate::Snapshot::Fresh(row)).is_some());
+    g.q(LOCAL + 0x1dd0, 0);
+    assert!(!crate::party::menu_owner(&sample(&g, 1)));
+}
+
+#[test]
+fn returning_peer_starts_a_new_health_epoch() {
+    let g = coop_fixture();
+    let mut tracker = allies::Tracker::default();
+    let mut sample = |count| {
+        let mut row = json!({"game_session_size":2,"hero_count":count,"game_build":"verified","bridge_provider":"native"});
+        tracker.observe(&g, LOCAL, row.as_object_mut().unwrap());
+        row
+    };
+    sample(2);
+    let first = sample(2);
+    assert!(first["party_rows"][1]["epoch"].is_number());
+    assert!(sample(1).get("party_rows").is_none());
+    assert!(sample(2).get("party_rows").is_none());
+    let last = sample(2);
+    assert!(last["party_rows"][1]["epoch"].is_number());
+    assert_ne!(
+        first["party_rows"][1]["epoch"],
+        last["party_rows"][1]["epoch"]
+    );
 }
