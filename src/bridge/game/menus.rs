@@ -27,7 +27,7 @@ impl Kind {
         {
             return Some(Self::Talent);
         }
-        if !crate::party::confirmed_local(row)
+        if !crate::party::menu_owner(row)
             && (n("hero_count") != Some(1)
                 || n("game_session_size") != Some(1)
                 || crate::coach::party(row))
@@ -624,7 +624,7 @@ impl Menus {
         let mut foreground = None;
         self.watch = None;
         if active.is_none()
-            && crate::party::confirmed_local(row)
+            && crate::party::menu_owner(row)
             && ["skill_menu", "item_menu", "shop", "paused"]
                 .iter()
                 .all(|&k| row.get(k).and_then(|v| v.as_u64()) == Some(0))
@@ -753,7 +753,7 @@ impl Menus {
                 return;
             }
         }
-        if crate::party::confirmed_local(row) {
+        if crate::party::menu_owner(row) {
             row.insert("local_menu".into(), true.into());
         }
         if let Some(start) = self.discovery.take() {

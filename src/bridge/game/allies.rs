@@ -53,6 +53,10 @@ pub(super) struct Tracker {
 impl Tracker {
     fn reset(&mut self) {
         self.context = None;
+        self.clear_peers();
+    }
+
+    fn clear_peers(&mut self) {
         self.peers.clear();
         self.ranges.clear();
         self.retry = None;
@@ -67,18 +71,30 @@ impl Tracker {
             return;
         };
         let count = count as usize;
-        if row.get("hero_count").and_then(Value::as_u64) != Some(count as u64)
-            || !crate::party::compatible(row, count)
-        {
-            return;
-        }
         let Some(session) = game.ptr(local + 0x1dd0).filter(|s| game.typed(*s, SESSION)) else {
+            self.reset();
             return;
         };
         let Some(owner) = super::binding(game, local) else {
+            self.reset();
             return;
         };
         let key = (local, session, count);
+        if self.context == Some(key) && crate::party::reduced_session(row) {
+            // The session keeps its original size after a peer leaves.
+            // Preserve only local menu access, never the lost roster.
+            if !self.peers.is_empty() || !self.ranges.is_empty() || self.retry.is_some() {
+                self.clear_peers();
+            }
+            row.insert("local_menu_bound".into(), true.into());
+            return;
+        }
+        if row.get("hero_count").and_then(Value::as_u64) != Some(count as u64)
+            || !crate::party::compatible(row, count)
+        {
+            self.reset();
+            return;
+        }
         if self.context != Some(key) {
             self.reset();
             self.context = Some(key);
@@ -133,6 +149,9 @@ impl Tracker {
             rows.push(peer);
         }
         if game.ptr(local + 0x1dd0) == Some(session) && super::binding(game, local) == Some(owner) {
+            if rows[1..].iter().all(|p| p.get("damage").is_some()) {
+                row.insert("ally_meter".into(), true.into());
+            }
             row.insert("party_rows".into(), rows.into());
         }
     }

@@ -14,6 +14,9 @@ fn role(row: &Row) -> &'static str {
 
 pub(crate) fn status(row: &Row) -> Option<String> {
     let count = match size(row) {
+        Some(n) if super::reduced_session(row) => {
+            format!("{} of {n} heroes present", row["hero_count"])
+        }
         Some(n) => format!("{n} players"),
         None if crate::coach::party(row) => "party size unknown".into(),
         None => return None,

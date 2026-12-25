@@ -13,6 +13,9 @@
 
 ### Fixed
 
+- **In-game** — Keep checking verified local choices when a teammate leaves. Discard old ally health and recheck the roster on return.
+- **CLI** — Report reduced co-op parties and recognize fully verified teammate scores.
+
 - **Desktop** — Name co-op heroes entering Death’s Door or returning to positive health when the roster and health change agree. Keep feather use separate from revivals and ignore expired timers without recovery.
 - **In-game** — Recheck local co-op windows while reward cards and dialogues load, including Grimoire choices.
 - **CLI** — Use the singular for the last shared feather in party reports.

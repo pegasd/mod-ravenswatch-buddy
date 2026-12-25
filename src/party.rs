@@ -80,6 +80,28 @@ pub(crate) fn confirmed_local(row: &Row) -> bool {
     })
 }
 
+pub(crate) fn reduced_session(row: &Row) -> bool {
+    matches!((n(row,"hero_count"),n(row,"game_session_size")), (Some(h),Some(s @ 2..=4)) if h>0 && h<s)
+        && row.get("bridge_provider").is_some_and(|v| v == "native")
+        && row.get("game_build").is_some_and(|v| v == "verified")
+        && n(row, "is_connected_to_session") != Some(0)
+        && observed_size(row).is_none()
+        && ![
+            "party_rows",
+            "reported_players",
+            "hero_binding_lost",
+            "transformed_hero",
+            "hero_unresolved",
+        ]
+        .iter()
+        .any(|k| row.contains_key(*k))
+}
+
+pub(crate) fn menu_owner(row: &Row) -> bool {
+    confirmed_local(row)
+        || (row.get("local_menu_bound") == Some(&Value::Bool(true)) && reduced_session(row))
+}
+
 fn all_down(row: &Row) -> bool {
     let zero = |hp: Option<&Value>| hp.and_then(Value::as_f64) == Some(0.);
     confirmed_local(row)
@@ -154,7 +176,7 @@ impl Wipe {
 
 // Only the native reader marks a confirmed menu. Legacy room events are shared.
 pub(crate) fn local_menu(row: &Row) -> bool {
-    confirmed_local(row)
+    menu_owner(row)
         && row.get("bridge_provider").and_then(Value::as_str) == Some("native")
         && row.get("game_build").and_then(Value::as_str) == Some("verified")
         && row.get("local_menu") == Some(&Value::Bool(true))
