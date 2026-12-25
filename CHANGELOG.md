@@ -2,37 +2,22 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
+Buddy follows your own choices more reliably in co-op. Run History now shows teammates’ health and distinguishes a hero getting back up from the party spending a feather.
+
 ### Added
 
-- **Desktop + In-game** — Record teammates’ heroes and health when Bridge can verify the full party. Switch heroes in Run History to see their health. Ally damage stays unavailable unless the game provides a separate, verified score.
-
-### Changed
-
-- **In-game** — Reduce redundant co-op recording writes while keeping clock updates, gameplay changes and the last sample before each change.
-- **CLI** — Include co-op menus and verified local picks in replay audits. Measure starting talent latency against the actual hand.
+- **Desktop + In-game** — Switch heroes in Run History to see recorded health when Buddy verifies the party. Ally damage requires a separate verified score. [#130](https://github.com/pegasd/mod-ravenswatch-buddy/pull/130)
 
 ### Fixed
 
-- **In-game** — Keep checking verified local choices when a teammate leaves. Discard old ally health and recheck the roster on return.
-- **CLI** — Report reduced co-op parties and recognize fully verified teammate scores.
+- **In-game** — Restore advice for co-op rewards, shops, rerolls and dialogues. Recheck cards as they load and keep local choices working when a teammate leaves. [#131](https://github.com/pegasd/mod-ravenswatch-buddy/pull/131) [#132](https://github.com/pegasd/mod-ravenswatch-buddy/pull/132) [#134](https://github.com/pegasd/mod-ravenswatch-buddy/pull/134)
+- **Desktop + In-game** — Recognize more co-op defeats in existing recordings. Name heroes entering Death’s Door or reviving when their health confirms it, and track shared feather use separately. [#132](https://github.com/pegasd/mod-ravenswatch-buddy/pull/132) [#133](https://github.com/pegasd/mod-ravenswatch-buddy/pull/133) [#134](https://github.com/pegasd/mod-ravenswatch-buddy/pull/134)
+- **Desktop + CLI** — Recover verified purchases, talent upgrades and corpse rewards after pauses. Keep unconfirmed starting choices out of the timeline. [#132](https://github.com/pegasd/mod-ravenswatch-buddy/pull/132) [#133](https://github.com/pegasd/mod-ravenswatch-buddy/pull/133)
+- **In-game** — Apply Dreamcatcher discounts to Lise, Afiong, Fedelma and Finn. Warn when a consumable would waste healing at full health. [#129](https://github.com/pegasd/mod-ravenswatch-buddy/pull/129) [#131](https://github.com/pegasd/mod-ravenswatch-buddy/pull/131)
 
-- **Desktop** — Name co-op heroes entering Death’s Door or returning to positive health when the roster and health change agree. Keep feather use separate from revivals and ignore expired timers without recovery.
-- **In-game** — Recheck local co-op windows while reward cards and dialogues load, including Grimoire choices.
-- **CLI** — Use the singular for the last shared feather in party reports.
-
-- **Desktop + In-game** — Recognize co-op defeats when the whole party stays down after Death’s Door and the game exits between samples of the loss signal.
-- **In-game** — Check for local co-op dialogue changes between polls and keep searching quickly while the selection window is visible.
-- **Desktop + CLI** — Recover verified local Sandman purchases, talent upgrades and supported corpse gains in co-op, including after a pause.
-- **CLI** — Include the initial menu scan when measuring time to confirmed advice.
-
-- **Desktop + In-game** — Recognize co-op defeats when the game confirms the loss, everyone is down and no feathers remain. This also applies to existing recordings with the same evidence.
-- **In-game** — Look for reward and shop menus during loading. Give starting talents time to show their actual rarities before falling back to the fixed list.
-- **Desktop + In-game** — Keep provisional starter lists out of the timeline while confirming cards. Show equal talent choices in replay advice and include verified co-op corpse offers in Run History.
-- **CLI** — Report equal picks and skip temporary empty recommendations while cards are loading.
-
-- **In-game** — Restore co-op advice for local chests, Grimoire rewards, Sandman purchases, late talent rerolls and known refugee or corpse offers. Ignore detached menus and wait for rerolled cards to settle.
-- **In-game** — Give advice for a single consumable, including when a heal would be wasted at full health.
-- **In-game** — Apply Dreamcatcher discounts to prices and affordability checks for Lise, Afiong, Fedelma and Finn. Calculate Finn’s two-talent price separately so rounding matches the full trade.
+[Full changelog](https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.4.1...v0.4.2)
 
 ## [0.4.1] - 2026-12-24
 
@@ -202,7 +187,8 @@ Windows x64 support debuts in this release with an experimental installer and a 
 - **Installer** — Drag-to-install disk image for Apple silicon Macs.
 - **Desktop + In-game** — Opt-in chapter backups, local whole-profile recovery, and separate retention settings for runs and saves.
 
-[Unreleased]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pegasd/mod-ravenswatch-buddy/compare/v0.2.0...v0.3.0
