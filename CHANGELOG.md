@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Desktop + In-game** — Development and releases moved to [buddy-kit/mod-ravenswatch](https://github.com/buddy-kit/mod-ravenswatch).
+
 ## [0.4.2] - 2026-12-26
 
 Buddy follows your own choices more reliably in co-op. Run History now shows teammates’ health and distinguishes a hero getting back up from the party spending a feather.
